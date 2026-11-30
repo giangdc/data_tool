@@ -46,6 +46,15 @@ export async function session({ fresh = false } = {}) {
   return { token, instanceVer, api, info: res };
 }
 
+// Trạng thái phiên đã lưu (cho UI): còn hạn không, hết hạn lúc nào, tài khoản nào.
+export function sessionStatus() {
+  try {
+    const c = JSON.parse(fs.readFileSync(CACHE, 'utf8'));
+    const r = c.result || {};
+    return { loggedIn: !!r.AccessToken && c.expireAt > Date.now() + 60000, expireAt: c.expireAt, user: r.FullName || r.UserName || r.Email || '' };
+  } catch { return { loggedIn: false }; }
+}
+
 const P = (instanceVer, p) => `gateway/sale/${instanceVer}/api/${p}`;
 
 // Tra địa chỉ: tỉnh HCM=8 mặc định; tìm phường + đường theo tên (gần đúng, không dấu).
@@ -161,6 +170,37 @@ function setAddress(body, addr) {
     c.DistrictIdMain = addr.DistrictId; c.WardIdMain = addr.WardId; c.StreetIdMain = addr.StreetId;
   }
 }
+// Phản hồi get-price-quotation trả dòng gói kèm Price[] lồng (chính sách + PLĐ + thiết bị đi kèm).
+// order/validate / order/update cần dòng PHẲNG như app gửi: dòng gói đã gắn chính sách (Default=1)
+// + dòng PLĐ (ExtendedServices) + dòng thiết bị mặc định (ExtendedProducts Default=1).
+// Khuôn khoá lấy từ mẫu đã bắt để đúng cấu trúc; mọi giá trị chính sách lấy từ báo giá MỚI
+// (tránh PriceGroupId/PsId cũ của mẫu -> "Câu lệnh giá đã chọn không phù hợp").
+function setPricedLines(body, pricedDetail, T) {
+  if (!Array.isArray(body.OrderDetails) || !pricedDetail?.length) return;
+  const tS = T.orderValidate.OrderDetails[0].Services[0].ServiceDetail;
+  const tMain = tS.find((x) => x.ItemType === 0) || tS[0];
+  const tExt = tS.find((x) => x.ItemType === 1) || tMain;
+  const tProd = T.orderValidate.OrderDetails[0].Products?.[0]?.ProductDetail?.[0];
+  const fill = (tmpl, ...srcs) => {
+    const out = clone(tmpl);
+    for (const s of srcs) for (const k of Object.keys(s || {})) if ((k in tmpl || /^Apply/.test(k)) && k !== 'Price' && k !== 'Default') out[k] = clone(s[k]);
+    return out;
+  };
+  const svc = [], prod = [];
+  for (const pd of pricedDetail) {
+    const p = (pd.Price || []).find((x) => x.Default === 1) || (pd.Price || [])[0];
+    if (!p) { svc.push(fill(tMain, pd)); continue; }
+    const { ExtendedServices, ExtendedProducts, ServiceCode, ...pol } = p;
+    svc.push(fill(tMain, pd, pol));
+    for (const e of ExtendedServices || []) svc.push(fill(tExt, e));
+    const dev = (ExtendedProducts || []).find((x) => x.Default === 1);
+    if (dev && tProd) prod.push(fill(tProd, dev));
+  }
+  for (const d of body.OrderDetails) {
+    for (const s of d.Services || []) s.ServiceDetail = clone(svc);
+    if (prod.length) for (const s of d.Products || []) s.ProductDetail = clone(prod);
+  }
+}
 // Đặt ServiceDetail (gói đã chọn) vào mọi OrderDetails.Services[].ServiceDetail của 1 body
 function setServiceDetail(body, sd) {
   if (!sd) return;
@@ -215,6 +255,27 @@ export async function checkPrice(opts = {}) {
   }
 }
 
+const vouchersFor = (group) => { try { return JSON.parse(fs.readFileSync(new URL('config/vouchers.json', ROOT), 'utf8'))[group] || []; } catch { return []; } };
+// Gắn 1 phiếu mua hàng vào body order/validate|update như Portal (Vouchers + Discount ở OrderInfo và dòng dịch vụ được áp).
+// vc = null -> gỡ phiếu. Trả số tiền giảm (có VAT).
+function applyVoucher(body, vc, totalVAT) {
+  const vcs = Array.isArray(vc) ? vc : vc ? [vc] : [];
+  const lines = [];
+  for (const d of body.OrderDetails || []) for (const s of [...(d.Services || []), ...(d.Products || [])]) lines.push(...(s.ServiceDetail || s.ProductDetail || []));
+  for (const x of lines) if (x.DiscountVAT || x.Discount) { x.Discount = 0; x.DiscountVAT = 0; }
+  let disc = 0;
+  for (const a of vcs.flatMap((x) => x.Apply || [])) {
+    const x = lines.find((l) => l.SubServiceId === a.SubServiceId && (l.ItemType ?? 0) === 0);
+    if (!x) continue;
+    x.Discount = (x.Discount || 0) + (a.OriginalDiscount || 0); x.DiscountVAT = (x.DiscountVAT || 0) + (a.OriginalDiscountVAT || 0);
+    disc += a.OriginalDiscountVAT || 0;
+  }
+  body.Vouchers = disc ? clone(vcs) : [];
+  if (!body.Vouchers.length) disc = 0;
+  body.OrderInfo.Discount = disc;
+  body.OrderInfo.TotalVATOriginal = totalVAT; body.OrderInfo.TotalVAT = totalVAT - disc;
+  return disc;
+}
 export async function createQuote(opts = {}) {
   const ctx = await session();
   const v = ctx.instanceVer;
@@ -225,21 +286,41 @@ export async function createQuote(opts = {}) {
   const valReq = clone(T.orderValidate);
   valReq.Confirm = 1; valReq.PolicyKey = policyKey;
   patchCustomer(valReq.CustomerInfo, patch); patchOrderDetails(valReq.OrderDetails, patch);
-  setAddress(valReq, addr); if (pricedDetail) setServiceDetail(valReq, pricedDetail);
+  setAddress(valReq, addr); setPricedLines(valReq, pricedDetail, T);
   if (opts.paymentType != null) valReq.OrderInfo.PaymentType = opts.paymentType;
   valReq.OrderInfo.TotalVAT = valReq.OrderInfo.TotalVATOriginal = totalVAT;
-  let val = await ctx.api(P(v, 'order/validate'), valReq);
-  if (!result(val)?.ValidateKey) val = await ctx.api(P(v, 'order/validate'), valReq); // một số case cần 2 lượt
+  const runValidate = async () => {
+    let r = await ctx.api(P(v, 'order/validate'), valReq);
+    if (!result(r)?.ValidateKey) r = await ctx.api(P(v, 'order/validate'), valReq); // một số case cần 2 lượt
+    return r;
+  };
+  // Phiếu mua hàng (config/vouchers.json): thử lần lượt, phiếu lỗi -> phiếu kế tiếp; hết phiếu -> đơn không phiếu.
+  const voucherTried = [];
+  let voucher = null, discount = 0, val;
+  // opts.voucherCodes: gắn CÙNG LÚC các phiếu chỉ định (1 lượt thử); không có -> thử từng phiếu theo danh sách.
+  const pool = vouchersFor('Internet');
+  const picks = opts.voucherCodes ? [opts.voucherCodes.map((c) => { const x = pool.find((y) => y.Code === c); if (!x) throw new Error(`Chưa có phiếu ${c} trong config/vouchers.json`); return x; })] : pool;
+  for (const vc of opts.noVoucher ? [] : picks) {
+    const d = applyVoucher(valReq, vc, totalVAT);
+    val = await runValidate();
+    if (result(val)?.ValidateKey) { voucher = vc; discount = d; break; }
+    voucherTried.push(`${[vc].flat().map((x) => x.Code).join('+')}: ${(result(val)?.Reason || []).join(' ') || errMsg(val)}`);
+    applyVoucher(valReq, null, totalVAT);
+  }
+  if (opts.voucherDryRun) return { voucher: voucher ? [voucher].flat().map((x) => x.Code).join('+') : null, discount, tried: voucherTried };
+  if (!voucher && opts.voucherCodes) throw new Error('Phiếu mua hàng không áp được — ' + voucherTried.join(' | '));
+  if (!voucher) val = await runValidate();
   const validateKey = result(val)?.ValidateKey;
-  if (!validateKey) throw new Error('order/validate không trả ValidateKey: ' + errMsg(val));
+  if (!validateKey) throw new Error('App báo: ' + ((result(val)?.Reason || []).join(' ') || errMsg(val)));
 
   // 4. order/update -> OrderId + OrderCode
   const updReq = clone(T.orderUpdate);
   updReq.Confirm = 1; updReq.PolicyKey = policyKey; updReq.ValidateKey = validateKey;
   patchCustomer(updReq.CustomerInfo, patch); patchOrderDetails(updReq.OrderDetails, patch);
-  setAddress(updReq, addr); if (pricedDetail) setServiceDetail(updReq, pricedDetail);
+  setAddress(updReq, addr); setPricedLines(updReq, pricedDetail, T);
   if (opts.paymentType != null) updReq.OrderInfo.PaymentType = opts.paymentType;
   updReq.OrderInfo.TotalVAT = updReq.OrderInfo.TotalVATOriginal = totalVAT;
+  applyVoucher(updReq, voucher, totalVAT);
   const upd = await ctx.api(P(v, 'order/update'), updReq);
   const u = result(upd);
   if (!u?.OrderCode) throw new Error('Tạo đơn lỗi: ' + errMsg(upd));
@@ -249,7 +330,8 @@ export async function createQuote(opts = {}) {
   const quote = result(q)?.Quotation;
 
   const rec = {
-    orderId: u.OrderId, orderCode: u.OrderCode, totalVAT,
+    orderId: u.OrderId, orderCode: u.OrderCode, totalVAT: totalVAT - discount,
+    ...(voucher ? { voucher: [voucher].flat().map((x) => x.Code).join('+'), voucherDiscount: discount } : {}), ...(voucherTried.length ? { voucherErrors: voucherTried } : {}),
     quotationCode: quote?.QuotationCode, quotationUrl: quote?.URL, status: quote?.StatusDescription,
     phone: patch.phone, name: patch.name,
     package: serviceDetail?.[0]?.SubServiceName || 'Giga (mẫu)',
@@ -399,14 +481,24 @@ async function genTemplate(ctx, t, sel) {
   // with: { template: '<nhóm có khuôn Portal>' } -> lấy nguyên dòng báo giá của khuôn đó; hoặc { id, name, pkgs, devs } -> dựng như gen.
   const extKeys = [];
   const PS = [], PP = [];
+  const withEP = {};
   for (const w of g.with || []) {
     if (w.template) {
       const wt = svcTpl()[w.template];
-      PS.push(...clone(wt.priceQuotation.Services || [])); PP.push(...clone(wt.priceQuotation.Products || []));
+      const wProds = clone(wt.priceQuotation.Products || []);
+      // Thiết bị lẻ thêm vào nhóm gộp (vd Sản phẩm khác nhiều thiết bị): nhân dòng thiết bị mẫu, thay thông tin thiết bị
+      for (const v2 of g.retailExtra?.[w.template] || []) {
+        const first = wProds[0]?.ProductDetail?.[0];
+        if (first) { const x = clone(first); for (const k of DEV_KEYS) if (k in v2) x[k] = v2[k]; wProds[0].ProductDetail.push(x); }
+      }
+      PS.push(...clone(wt.priceQuotation.Services || [])); PP.push(...wProds);
       if (wt.extKey) extKeys.push(wt.extKey);
+      // Thông tin riêng của dịch vụ gộp (vd FPTPlay: SĐT sử dụng dịch vụ, ActiveKPlus) lấy theo khuôn Portal của nó
+      Object.assign(withEP, clone(wt.validateService?.body?.ExtendedProperties || wt.orderValidate?.ExtendedProperties || {}));
       continue;
     }
     const ws = [], wp = [];
+    if (w.extKey) extKeys.push(w.extKey); // nhóm gộp có ô "SĐT sử dụng dịch vụ" riêng (vd Camera Only)
     for (const p of w.pkgs || []) {
       const list = (await genList(ctx, p)).map(mapPkg);
       const pk = list.find((x) => x.name === p.name) || list[0];
@@ -429,7 +521,7 @@ async function genTemplate(ctx, t, sel) {
     if (wp.length) PP.push({ ServiceId: w.id, ServiceName: w.name, ProductDetail: wp });
   }
   return {
-    extKey: g.extKey, extKeys, extProps: g.extProps,
+    extKey: g.extKey, extKeys, extProps: Object.keys(withEP).length ? { ...withEP, ...(g.extProps || {}) } : g.extProps,
     validateService: g.validate ? { path: g.validate, body: { OrderDetails: [{ Address: clone(genShape().addr), Services: [...PS, ...S], Products: [...PP, ...Pr] }], OrderRenewDetails: null } } : null,
     priceQuotation: { ...b, POPCode: null, Services: [...PS, ...S], Products: [...PP, ...Pr], ExtendedInfo: g.extInfo || [] },
   };
@@ -567,8 +659,44 @@ export async function createServiceQuote(opts = {}) {
     if (want.device && !dv) throw new Error(`App báo: Thiết bị "${want.device}" không áp dụng cho ${pk.name}${pp ? ' ' + pp.label : ''}.`);
     if (retailKind && !dv) throw new Error('App báo: Chưa chọn thiết bị.');
     sel = { pk, pp, dv, dependsOnPkg: !!(t.gen ? t.gen.devs?.[0]?.dependsOnPkg : t.options.devices?.dependsOnPkg), retail: retailKind };
+    // opts.extraItems: [{package, device?}] -> thêm thiết bị vào CÙNG đơn (chỉ nhóm thiết bị lẻ, vd Sản phẩm khác)
+    if (opts.extraItems?.length) {
+      if (!retailKind || t.gen) throw new Error(`Nhóm "${opts.service}" chưa hỗ trợ nhiều thiết bị trên 1 đơn.`);
+      sel.extra = [];
+      for (const it of opts.extraItems) {
+        const p2 = pks.find((x) => x.name === it.package) || pks.find((x) => norm(x.name) === norm(it.package)) || pks.find((x) => norm(x.name).endsWith(norm(it.package)));
+        if (!p2) throw new Error(`App báo: Không có "${it.package}" tại địa chỉ này.`);
+        const d2 = pref(await serviceDevices(opts.service, p2.id, undefined, ctx));
+        const v2 = it.device ? (d2.find((d) => d.label === it.device) || d2.find((d) => norm(d.SubServiceName) === norm(it.device))) : d2[0];
+        if (!v2) throw new Error(`App báo: Thiết bị "${it.device || p2.name}" không có tình trạng/triển khai phù hợp.`);
+        sel.extra.push(v2);
+      }
+    }
   }
   if (t.gen && opts.cross?.noWith) t.gen.with = []; // bán thêm: HĐ đã có dịch vụ nền (Internet...) -> không mua kèm lại
+  // opts.withServices: gộp thêm các nhóm có khuôn Portal (FPT Play, FPT Play Stand Alone, Sản phẩm khác...) vào CÙNG đơn
+  if (opts.withServices?.length) {
+    if (!t.gen) throw new Error(`Nhóm "${opts.service}" chưa gộp được dịch vụ khác — chọn nhóm dựng từ API (FSafe Go, FPro...).`);
+    const all = svcTpl();
+    for (const w of opts.withServices) if (!all[w]?.priceQuotation && !all[w]?.gen?.pkgs?.length) throw new Error(`"${w}" chưa gộp được vào đơn (cần khuôn Portal hoặc nhóm có gói dựng từ API).`);
+    // Nhóm dựng từ API: mua kèm gói đầu tiên (+ thiết bị đầu tiên nếu có) như khối "with" của gen
+    t.gen.with = [...(t.gen.with || []), ...opts.withServices.map((w) => (all[w].gen ? { ...clone(all[w].gen), with: undefined } : { template: w }))];
+    // opts.withItems: { 'Sản phẩm khác': [{package, device?}, ...] } -> thêm thiết bị vào nhóm gộp đó
+    for (const [w, items] of Object.entries(opts.withItems || {})) {
+      if (!opts.withServices.includes(w) || all[w]?.options?.kind !== 'retail') throw new Error(`Chỉ thêm được nhiều thiết bị cho nhóm thiết bị lẻ có trong withServices (không phải "${w}").`);
+      const pks2 = await servicePackages(w, ctx);
+      const pref2 = (l) => l.sort((a, b) => (b.StatusName === 'Mới') - (a.StatusName === 'Mới') || (b.RevokeName === 'Không') - (a.RevokeName === 'Không') || (b.DeployTypeName === 'TIN/PNC') - (a.DeployTypeName === 'TIN/PNC'));
+      (t.gen.retailExtra ||= {})[w] = [];
+      for (const it of items) {
+        const p2 = pks2.find((x) => x.name === it.package) || pks2.find((x) => norm(x.name).endsWith(norm(it.package)));
+        if (!p2) throw new Error(`App báo: Không có "${it.package}" trong ${w}.`);
+        const d2 = pref2(await serviceDevices(w, p2.id, undefined, ctx));
+        const v2 = it.device ? d2.find((d) => d.label === it.device || norm(d.SubServiceName) === norm(it.device)) : d2[0];
+        if (!v2) throw new Error(`App báo: Thiết bị "${it.device || p2.name}" không có tình trạng/triển khai phù hợp.`);
+        t.gen.retailExtra[w].push(v2);
+      }
+    }
+  }
   if (t.gen) Object.assign(t, await genTemplate(ctx, t, sel));
   const applySel = (body) => {
     if (!sel || t.gen) return body;
@@ -577,6 +705,10 @@ export async function createServiceQuote(opts = {}) {
       if (kind === 'prod' && i === 0 && sel.dv) { for (const k of DEV_KEYS) if (k in sel.dv) x[k] = sel.dv[k]; if (sel.dependsOnPkg) { x.ApplySubServiceId = sel.pk.id; x.ApplyPrePaid = sel.pp.prepaid; } }
     });
     if (!sel.dv) for (const d of body.OrderDetails || [body]) if (d.Products) d.Products = [];
+    if (sel.dv && sel.extra?.length) for (const d of body.OrderDetails || [body]) for (const pg of d.Products || []) {
+      const first = pg.ProductDetail?.[0];
+      if (first && pg.ProductDetail.length === 1) for (const v2 of sel.extra) { const x = clone(first); for (const k of DEV_KEYS) if (k in v2) x[k] = v2[k]; pg.ProductDetail.push(x); }
+    }
 
     return body;
   };
@@ -592,6 +724,8 @@ export async function createServiceQuote(opts = {}) {
   if (!ok(price) || !result(price)?.Key) throw new Error('Lấy báo giá lỗi: ' + errMsg(price));
   const pr = result(price);
   const val = buildValidate(t, svcTpl()._customer, reqPQ, pr, phone, opts.service);
+  // opts.svcPhone: SĐT sử dụng dịch vụ (vd FSafe Go) khác SĐT khách hàng -> chỉ đổi ô SĐT của dịch vụ.
+  if (opts.svcPhone) for (const k of [t.extKey || t.extKeys?.[0]].filter(Boolean)) if (val.ExtendedProperties?.[k]) val.ExtendedProperties[k].PhoneNumber = opts.svcPhone;
   if (X) X.val(val);
   const total = val.OrderInfo.TotalVAT;
   const lineItems = () => { const it = []; eachDetail(val, (kind, x) => it.push(kind === 'svc' ? `${x.SubServiceName}${x.PrePaidName ? ` (${x.PrePaidName})` : ''}` : `${x.SubServiceName} (${[x.StatusName, x.DeployTypeName].filter(Boolean).join(' + ')})`)); return it; };
@@ -613,7 +747,8 @@ export async function createServiceQuote(opts = {}) {
   } catch {}
   const payType = opts.paymentType ?? t.gen?.paymentType;
   if (payType != null) val.OrderInfo.PaymentType = payType;
-  if (t.gen?.email && !val.CustomerInfo.Email) val.CustomerInfo.Email = t.gen.email;
+  const needEmail = t.gen?.email || (opts.withServices || []).map((w) => svcTpl()[w]?.gen?.email).find(Boolean); // Oncall gộp vào đơn cũng cần email
+  if (needEmail && !val.CustomerInfo.Email) val.CustomerInfo.Email = needEmail;
   if (opts.validateOnly) { // chạy order/validate (không order/update) để kiểm tra đủ thông tin tạo đơn, không sinh đơn
     const rv = await ctx.api(P(v, 'order/validate'), val);
     return { ok: !!result(rv)?.ValidateKey, paymentType: val.OrderInfo.PaymentType, payTypes, totalVAT: total, items: lineItems(), reason: (result(rv)?.Reason || []).join(' ') || (result(rv)?.ValidateKey ? '' : errMsg(rv)) };
