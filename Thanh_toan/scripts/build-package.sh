@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Đóng gói tool thành 1 file dist/thanh-toan-tool-<ver>-linux-x64.tar.gz (kèm Node portable).
-# Không đóng gói .env / .cache / output (chứa mật khẩu, token, dữ liệu).
+# Đóng gói tool thành 1 file dist/fptvn-billpay-tool-<ver>-linux-x64.tar.gz (kèm Node portable).
+# Không đóng gói .env / .cache / output (chứa thẻ test, lịch sử giao dịch).
 set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 NODE_VERSION="${NODE_VERSION:-v24.17.0}"
 NODE_DIST="node-$NODE_VERSION-linux-x64"
 VERSION="$(node -p "require('$APP_DIR/package.json').version")"
-NAME="thanh-toan-tool"
+NAME="fptvn-billpay-tool"
 DIST="$APP_DIR/dist"
 STAGE="$DIST/stage/$NAME"
 DL_DIR="$DIST/downloads"
@@ -16,8 +16,8 @@ mkdir -p "$STAGE" "$DL_DIR"
 
 echo "→ Copy mã nguồn"
 cp -r "$APP_DIR"/{src,public,config,assets,scripts} "$STAGE/"
-cp "$APP_DIR"/{package.json,package-lock.json,.env.example,README.md,install.sh} "$STAGE/"
-(cd "$STAGE" && npm ci --omit=dev --silent)
+cp "$APP_DIR"/{package.json,.env.example,README.md,CLAUDE.md,install.sh} "$STAGE/"
+
 
 echo "→ Node portable $NODE_VERSION"
 if [ ! -f "$DL_DIR/$NODE_DIST.tar.xz" ]; then

@@ -1,59 +1,61 @@
 #!/usr/bin/env node
-// Dòng lệnh: node src/cli.js <lệnh> ... (xem "help")
+// CLI: npm run <lệnh> -- <tham số>
+//   bills  <số HĐ>                                   danh sách khoản thu
+//   pay    <số HĐ> [--pm INTERNATIONAL|DOMESTIC] [--bills SG26O6108691,...]   thanh toán (mặc định tất cả khoản thu)
+//   status <mã giao dịch> ...                         trạng thái giao dịch (FTELBILLWEB_2_xxx)
 import { parseArgs } from 'node:util';
-import { config } from './core/env.js';
+import { config, sharedCardsFrom } from './core/env.js';
 import { log, color } from './core/logger.js';
-import { saveRun } from './core/store.js';
-import { closeBrowser } from './core/browser.js';
-import { runFlow } from './flow.js';
+import { BillPayService, formatVnd } from './pay/billpay.js';
 
-const HELP = `Thanh toán Tool – thanh toán hoá đơn HĐ trên ${config.payUrl} bằng thẻ quốc tế / nội địa (Foxpay)
+const { values: opts, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    pm: { type: 'string' },
+    bills: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+const [cmd, ...args] = positionals;
+const svc = new BillPayService();
 
-  node src/cli.js pay <số HĐ[,HĐ khác]> [--method intl|domestic] [--phone <SĐT chủ thẻ>]
-                      [--card <số thẻ>] [--name <tên>] [--date MM/YY] [--cvv <cvv>] [--otp <otp>]
+const HELP = `FPT.vn Bill Pay Tool (${config.name}) – thanh toán khoản thu trên ${config.payUrl}
+  npm run bills  -- <số HĐ>
+  npm run pay    -- <số HĐ> [--pm INTERNATIONAL|DOMESTIC] [--bills <mã khoản thu,...>]
+  npm run status -- <mã giao dịch> ...`;
 
-  --method   intl = Thẻ Quốc Tế (mặc định), domestic = Thẻ Nội địa
-  --date     thẻ quốc tế: hiệu lực; thẻ nội địa: ngày phát hành
-  Mặc định thẻ / SĐT lấy từ .env (CARD_*, DOMESTIC_CARD_*, PHONE). Tool tích TẤT CẢ khoản thu của HĐ rồi thanh toán.
-  Sau khi thanh toán tool tra lại HĐ: không còn khoản thu = thành công, còn khoản thu = lỗi.`;
-
-async function main() {
-  const { positionals, values } = parseArgs({
-    allowPositionals: true,
-    options: {
-      method: { type: 'string' }, card: { type: 'string' }, name: { type: 'string' }, date: { type: 'string' }, cvv: { type: 'string' },
-      otp: { type: 'string' }, phone: { type: 'string' }, help: { type: 'boolean', short: 'h' },
-    },
-  });
-  const [cmd, ...args] = positionals;
-  const onLog = (msg) => log.step(msg);
-
-  if (cmd === 'pay' && args.length) {
-    let out;
-    try {
-      out = await runFlow({
-        contracts: args.join(','), method: values.method, phone: values.phone,
-        card: { number: values.card, name: values.name, date: values.date, cvv: values.cvv, otp: values.otp },
-      }, onLog, () => {}, (r) => saveRun(r));
-    } catch (err) {
-      out = err.record;
-      process.exitCode = 1;
-      if (!out) throw err;
-      log.error(err.message);
-    }
-    log.ok(color.bold('Kết quả'));
-    for (const r of out.results) {
-      console.log(`   ${r.contract.padEnd(12)} ${(r.method || '').padEnd(12)} ${r.amount || ''}  ${r.status || ''}  ${r.gatewayOrder || ''}  ${r.remaining || ''}${r.error ? color.red('  ✖ ' + r.error) : ''}`);
-    }
-  } else {
-    console.log(HELP);
-    if (cmd && cmd !== 'help' && !values.help) process.exitCode = 1;
+function printBills(c) {
+  log.ok(`${color.bold(c.contractNo)} ${c.contractName ? `– ${c.contractName}` : ''}`);
+  if (!c.bills.length) return log.warn(c.message);
+  for (const b of c.bills) {
+    console.log(`  ${b.selectable ? '☑' : '☐'} ${b.billNumberId.padEnd(14)} ${b.title} · ${b.content}  ${color.bold(b.totalText)}`);
   }
+  console.log(`  Tổng: ${color.bold(formatVnd(c.total))}`);
 }
 
-main()
-  .catch((err) => {
-    log.error(err.message);
-    process.exitCode = 1;
-  })
-  .finally(() => closeBrowser());
+try {
+  const contract = args[0] || config.defaults.contractNo;
+  switch (cmd) {
+    case 'bills':
+      printBills(await svc.lookup(contract));
+      break;
+    case 'pay': {
+      if (sharedCardsFrom) log.info(`Thẻ test lấy từ ${sharedCardsFrom}`);
+      const billIds = opts.bills?.split(',').map((s) => s.trim()).filter(Boolean);
+      const r = await svc.pay({ contractNo: contract, billIds, paymentMethod: opts.pm, onStep: (t) => log.step(t) });
+      const s = r.summary;
+      (s.result === 'success' ? log.ok : log.error)(`${s.paymentCode} | ${s.paymentName} ${s.amountText} (${s.billCount} khoản, thẻ ${s.card}): ${s.statusLabel} – ${s.message}`);
+      if (r.remaining) printBills(r.remaining);
+      process.exitCode = s.result === 'success' ? 0 : 1;
+      break;
+    }
+    case 'status':
+      for (const s of await svc.statuses(args)) console.log(`${s.paymentCode}: ${s.statusLabel}${s.amount ? ` · ${formatVnd(s.amount)}` : ''}${s.description ? ` – ${s.description}` : ''}`);
+      break;
+    default:
+      console.log(HELP);
+  }
+} catch (err) {
+  log.error(err.message);
+  process.exitCode = 1;
+}

@@ -1,68 +1,50 @@
-# Thanh toán Tool – thanh toán hoá đơn HĐ
+# FPT.vn Bill Pay Tool
 
-Chạy nhanh luồng **thanh toán hoá đơn của hợp đồng** trên trang [staging.fpt.vn/pay](https://staging.fpt.vn/pay) bằng thẻ test:
+Tool giúp QC **thanh toán khoản thu** của hợp đồng test trên **staging.fpt.vn/pay** (trang "Tra cứu dễ dàng - Thanh toán tiện lợi") mà không phải thao tác tay:
 
-| Bước | Trang | Tool làm gì |
-|---|---|---|
-| 1 | staging.fpt.vn/pay | Đóng popup thông báo → nhập **số HĐ** → **Tìm kiếm** |
-| 2 | Kết quả tìm kiếm | **Tích tất cả khoản thu** (vd Tiền dịch vụ) → **Thanh toán (n)** |
-| 3 | `/pay/payment-info` | **Phương thức khác** → **Thẻ Quốc Tế** (mặc định) / **Thẻ Nội địa** → **Thanh toán** → popup **Xác nhận số điện thoại** chủ thẻ (mặc định 0868650892) |
-| 4a | Thẻ Quốc Tế: cổng Foxpay (`paygateway-stag.fpt.vn`) | Nhập thẻ → **Thanh toán** → OTP 3DS Cardinal → **"Thanh toán thành công!"** |
-| 4b | Thẻ Nội địa: trang **Napas** (`dps-staging.napas.com.vn`) | Số thẻ, Họ tên, Ngày hiệu lực (MMYY) → **Tiếp tục** → OTP → **Tiếp tục** |
-| 5 | Kết quả | Tra lại HĐ: phải hiện "chưa có hoá đơn cần thanh toán". Thẻ nội địa không có trang kết quả Foxpay nên kết luận bằng bước này |
-
-Kết quả (khoản thu, số tiền, mã đơn Foxpay, paymentCode, trạng thái) hiện trên giao diện và lưu ở `output/runs.csv`.
-Số thẻ chỉ lưu dạng che (`400000******1091`), không lưu CVV/OTP.
-
-> Đã chạy tay thành công cả 2 phương thức trên staging (SGABP5152 thẻ quốc tế, SGABP5050 thẻ nội địa).
+1. Nhập **số hợp đồng** (vd `SGABP5048`) → bấm **Thanh toán**
+2. Hiện **danh sách khoản thu**: mặc định **tick hết**, bỏ tick được từng khoản nếu HĐ có nhiều khoản thu
+3. Chọn PTTT **Thẻ Quốc Tế** hoặc **Thẻ Nội địa** → **Thanh toán**: tool mở Chrome, tự nhập thẻ test, tự nhập OTP, rồi kiểm tra trạng thái giao dịch tới khi **Thành công**
 
 ## Cài đặt & chạy
 
+Yêu cầu: Node.js >= 20.12, Google Chrome (dùng cho bước tự nhập thẻ), máy ở mạng công ty hoặc có proxy công ty.
+
 ```bash
 cd Thanh_toan
-npm install
-npm run ui            # mở http://localhost:3006
-# hoặc: bash install.sh  (cài thư viện + tạo icon Desktop/menu + mở giao diện)
+cp .env.example .env      # không cần sửa gì: thẻ test tự lấy từ ../Tao_DH/.env
+bash install.sh           # tạo icon "FPT.vn Bill Pay Tool" + mở http://localhost:3006
+# hoặc: npm run ui
 ```
 
-Cần **Google Chrome** (hoặc Edge). Trang thanh toán không cần đăng nhập.
+## Thẻ test
 
-## Dùng giao diện
+Tool dùng **chung thẻ test với các tool trước** (cùng cổng paygateway-stag Foxpay/NAPAS):
+- Nếu `.env` của tool này để trống `CARD_*`, tool tự đọc `CARD_*` từ `../Tao_DH/.env` (không có thì `../FPL/.env`).
+- Muốn dùng thẻ riêng thì điền `CARD_INTERNATIONAL_*` / `CARD_DOMESTIC_*` vào `.env` của tool này.
+- Có nhiều thẻ (`CARD_<PTTT>_NUMBER2..5`): thẻ trước bị từ chối thì tool tạo giao dịch mới và thử thẻ sau.
 
-1. Nhập **Số hợp đồng** (nhiều HĐ cách nhau dấu phẩy / xuống dòng) – HĐ phải đang có hoá đơn cần thanh toán.
-2. Chọn **Phương thức** (Thẻ Quốc Tế / Thẻ Nội địa), sửa **SĐT chủ thẻ** nếu cần.
-3. **Thông tin thẻ**: tự điền thẻ test theo phương thức; CVV/OTP để trống = dùng giá trị trong `.env`.
-4. Bấm **Thanh toán**. Mỗi HĐ mất khoảng 1 phút (giao dịch ở cổng hết hạn sau 15 phút).
-
-## Dòng lệnh
+## Dòng lệnh (CLI)
 
 ```bash
-node src/cli.js pay SGABP5152                         # thẻ quốc tế mặc định
-node src/cli.js pay SGABP5152 --method domestic       # thẻ nội địa
-node src/cli.js pay SGABP1,SGABP2 --phone 0901234567 --card 4000000000001091 --date 12/26 --cvv 111 --otp 1234
+npm run bills  -- SGABP5048                                   # xem khoản thu
+npm run pay    -- SGABP5048 --pm INTERNATIONAL                # thanh toán tất cả khoản thu bằng Thẻ Quốc Tế
+npm run pay    -- SGABP5048 --pm DOMESTIC --bills SG26O6108691,SG26O8247682   # chỉ các khoản chọn
+npm run status -- FTELBILLWEB_2_51843                         # trạng thái giao dịch
 ```
 
-## Cấu hình (`.env`, tạo từ `.env.example`)
+## Giao diện
 
-| Biến | Mặc định | Ý nghĩa |
-|---|---|---|
-| `CARD_NUMBER`, `CARD_NAME`, `CARD_EXPIRY`, `CARD_CVV`, `CARD_OTP` | VISA 4000000000001091, NGUYEN VAN A, 12/26, 111, 1234 | Thẻ quốc tế test |
-| `DOMESTIC_CARD_NUMBER`, `DOMESTIC_CARD_NAME`, `DOMESTIC_CARD_ISSUE`, `DOMESTIC_CARD_OTP` | 9704000000000018, NGUYEN VAN A, 03/07, otp | Thẻ nội địa test |
-| `PHONE` | `0868650892` | SĐT chủ thẻ ở popup xác nhận |
-| `STEP_WAIT_SEC` | 60 | Thời gian chờ tối đa mỗi bước |
-| `CDP_URL` | trống | Gắn vào Chrome đang mở sẵn (`--remote-debugging-port=9222` → `http://127.0.0.1:9222`) |
+- **Số hợp đồng**: ☆ Đặt mặc định để lần sau mở tool tự tra cứu.
+- **① Khoản thu**: tick sẵn tất cả, có ô "Chọn tất cả" khi có từ 2 khoản. Khoản không phải loại `RECEIPT` bị khóa (web cũng không cho chọn).
+- **② Phương thức thanh toán**: lấy từ API theo khoản thu đã chọn. Tool tự thanh toán được Thẻ Quốc Tế và Thẻ Nội địa; QR-VietQR và Zalopay hiện mờ. Tick "Đặt làm PTTT mặc định" để lần sau tool chọn sẵn.
+- **③ Thanh toán**: hiện tiến trình từng bước và kết quả (mã giao dịch `FTELBILLWEB_2_xxx`). Xong thì tool tra cứu lại hợp đồng, các khoản đã trả biến khỏi danh sách.
+- **Kết quả**: chia 2 chế độ *Lần này* / *Lịch sử*, có nút ⟳ Cập nhật trạng thái.
 
-## Lưu ý kỹ thuật
+Lịch sử lưu ở `output/payments.jsonl` và `output/payments.csv` (mở bằng Excel).
 
-- Ô thẻ ở Foxpay có input mask → tool gõ từng ký tự (`#card-number`, `#card-name`, `#expiration-date`, `#cvv-number`, `#checkout-btn`).
-- Popup 3DS là iframe Cardinal; URL iframe có lúc rỗng → tool tìm khung theo ô `challengeDataEntry`.
-- Sau trang kết quả, cổng tự quay về `staging.fpt.vn/web/pay/payment-result?paymentCode=…` – trang này trên staging đang
-  báo **"Không thể tìm thấy trang này"**; QC chốt thấy "Thanh toán thành công" ở cổng là đạt, tool chỉ đọc `paymentCode` từ URL.
-- Popup xác nhận SĐT ghi "Thông tin thẻ sẽ được lưu và thanh toán cho lần sau" (thẻ được lưu theo SĐT).
-- Lỗi giữa chừng: ảnh chụp màn hình ở `output/debug/`, nhật ký server ở `output/ui-server.log`.
-- Chi tiết khảo sát: [`khao-sat/KHAO_SAT.md`](khao-sat/KHAO_SAT.md).
+## Lưu ý
 
-## Bảo mật
-
-- Chỉ dùng **thẻ test** của môi trường staging. `.env` không commit.
-- Server chỉ nghe `127.0.0.1`; CVV/OTP không trả về giao diện, không lưu vào `output/`.
+- Thanh toán là **thật trên staging**: khoản thu đã trả sẽ không còn để test lại. Cần khoản thu mới thì phải tạo HĐ/khoản thu mới (vd bằng tool SOP).
+- Tool không tick "Liên kết" thẻ như web (`isTokenization: 0`), nên không lưu thẻ test vào hợp đồng.
+- Không commit `.env` và `output/`.

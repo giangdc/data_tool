@@ -8,7 +8,7 @@ PORT="$(grep -E '^UI_PORT=' "$APP_DIR/.env" 2>/dev/null | cut -d= -f2 | tr -d '[
 PORT="${PORT:-3006}"
 URL="http://localhost:$PORT"
 
-notify() { command -v notify-send >/dev/null && notify-send -i "$APP_DIR/assets/icon.svg" "Thanh toán Tool" "$1"; }
+notify() { command -v notify-send >/dev/null && notify-send -i "$APP_DIR/assets/icon.svg" "FPT.vn Bill Pay Tool" "$1"; }
 
 # Launcher của desktop không nạp ~/.bashrc -> tự tìm node (ưu tiên nvm)
 find_node() {

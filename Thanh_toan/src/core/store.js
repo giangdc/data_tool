@@ -1,30 +1,35 @@
-// Lưu lại các lần chạy: JSONL (đầy đủ) + CSV (mở bằng Excel để tra nhanh).
+// Lưu đơn đã tạo: JSONL (đầy đủ, kèm token checkout để xem lại chi tiết) + CSV (mở bằng Excel).
+// output/ không đóng gói / không commit vì chứa token checkout.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { OUTPUT_DIR } from './env.js';
 
-export const RUN_CSV_COLUMNS = [
-  'finishedAt', 'contract', 'method', 'card', 'bills', 'amount', 'charged', 'gatewayOrder', 'gatewayStatus', 'paymentCode',
-  'remaining', 'status', 'warnings', 'error',
-];
-
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
-export function saveRun(record, kind = 'runs') {
+export function saveRecord(kind, record, columns) {
   mkdirSync(OUTPUT_DIR, { recursive: true });
   appendFileSync(path.join(OUTPUT_DIR, `${kind}.jsonl`), JSON.stringify(record) + '\n');
 
   const csvFile = path.join(OUTPUT_DIR, `${kind}.csv`);
   // BOM để Excel hiển thị đúng tiếng Việt
-  if (!existsSync(csvFile)) appendFileSync(csvFile, '﻿' + RUN_CSV_COLUMNS.join(',') + '\n');
-  appendFileSync(csvFile, RUN_CSV_COLUMNS.map((k) => csvCell(record[k])).join(',') + '\n');
+  if (!existsSync(csvFile)) appendFileSync(csvFile, '﻿' + columns.join(',') + '\n');
+  appendFileSync(csvFile, columns.map((k) => csvCell(record.summary?.[k])).join(',') + '\n');
   return csvFile;
 }
 
-export function recentRuns(limit = 30, kind = 'runs') {
+/** Đọc toàn bộ bản ghi của 1 loại (cũ -> mới) */
+export function readRecords(kind) {
   const file = path.join(OUTPUT_DIR, `${kind}.jsonl`);
   if (!existsSync(file)) return [];
-  return readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).slice(-limit).reverse()
-    .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => {
+      try {
+        return JSON.parse(line);
+      } catch {
+        return null;
+      }
+    })
     .filter(Boolean);
 }
