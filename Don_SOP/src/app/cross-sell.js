@@ -241,7 +241,9 @@ async function retailCross(ctx, C, o) {
     const pp = (pr.Products || []).find((x) => x.ServiceId === p.ServiceId);
     return { ...p, ProductDetail: p.ProductDetail.map((l, i) => {
       const src = pp?.ProductDetail?.[i];
-      const price = (src?.Price || []).find((x) => x.Default === 1) || src?.Price?.[0];
+      let price = (src?.Price || []).find((x) => x.Default === 1) || src?.Price?.[0];
+      // Như bán mới (QC chốt 2026-11-30): chính sách mặc định 0đ mà có chính sách có giá -> dùng chính sách có giá
+      if (o.policyPick !== 'default' && price && !(price.TotalVAT > 0)) price = (src?.Price || []).find((x) => x.TotalVAT > 0) || price;
       if (!price) throw new Error(`Thiết bị "${l.SubServiceName}" không có chính sách giá`);
       const out = { ...l, LanWire: l.LanWire ?? 0 };
       for (const k of PRICE_KEYS) if (k in price) out[k] = price[k];
@@ -251,7 +253,8 @@ async function retailCross(ctx, C, o) {
   const line = priced[0].ProductDetail[0];
   const total = line.TotalVAT * (line.Qty || 1);
   const label = `${line.SubServiceName} (${[line.StatusName, line.DeployTypeName].filter(Boolean).join(' + ')}) x${line.Qty}`;
-  if (o.dryRun) return { ok: true, totalVAT: total, policyName: line.PolicyName, title: (line.Title || []).join(', '), items: [label] };
+  const policies = (pr.Products?.[0]?.ProductDetail?.[0]?.Price || []).map((x) => `${x.Default === 1 ? '★' : ''}${x.PolicyName} ${(x.TotalVAT || 0).toLocaleString('vi-VN')}đ`);
+  if (o.dryRun) return { ok: true, totalVAT: total, policyName: line.PolicyName, title: (line.Title || []).join(', '), items: [label], policies };
   return submitCross(ctx, C, crossValidateBody(C, [], priced, total), pr.Key, o, label);
 }
 // Thiết bị lẻ: tên "Nhóm › Thiết bị" -> SubServiceId (dùng danh sách của nhóm Sản phẩm khác)
@@ -367,7 +370,7 @@ export async function createCrossSell(o = {}) {
   const errs = [];
   for (let i = 0; i < tries; i++) {
     let C;
-    try { C = await loadContract(ctx, list[i].objId); }
+    try { C = await loadContract(ctx, list[i].objId); if (!o.dryRun) await ensureIdentified(ctx, C.objId); }
     catch (e) { errs.push(`${list[i].contract}: ${e.message}`); if (o.mode === 'random') continue; throw e; }
     try {
       const r = o.service === RETAIL ? await retailCross(ctx, C, o) : o.service === INTERNET ? await internetCross(ctx, C, o) : await templateCross(ctx, C, o);
@@ -386,9 +389,35 @@ export async function crossSellContractFor(orderId, objContract) {
   const c = await crossSellContract(await session(), orderId, objContract);
   return { contractCode: c.code, regCode: c.regCode, orderId };
 }
+// Định danh khách hàng của HĐ (như Portal): check-contract-identify trả IsIdentify=1 = CẦN định danh
+// -> lấy bộ câu hỏi khảo sát nhà ở -> trả lời -> update-contract-identify. Bán thêm bắt buộc trước Gen BBĐT/PLHĐ
+// ("Bạn phải hoàn tất định danh khách hàng trước khi Thanh toán"). Câu trả lời là dữ liệu test: ưu tiên đáp án mẫu
+// đã ghi từ Portal (5 tầng · Đang thuê · Không chia phòng), không có thì lấy đáp án đầu tiên. Trả true nếu vừa định danh.
+const IDENTIFY_PREFER = [/^5$/, /đang thuê/i, /^không$/i];
+export async function ensureIdentified(ctx, objId, onLog) {
+  const D = (p, b) => ctx.api(`gateway/d2d/${ctx.instanceVer}/api/${p}`, b);
+  const chk = await D('contract/check-contract-identify', { ObjId: objId });
+  if (result(chk)?.Data?.IsIdentify !== 1) return false;
+  const qs = result(await D('contract/get-question-list', { Level: 0, ParentId: 0, ObjId: objId }))?.Data || [];
+  if (!qs.length) throw new Error('Định danh: không lấy được câu hỏi khảo sát');
+  const answers = [];
+  for (const q of qs) {
+    const opts = result(await D('contract/get-question-list', { Level: 1, ParentId: q.ObjectTypeId, ObjId: objId }))?.Data || [];
+    const a = opts.find((x) => IDENTIFY_PREFER.some((re) => re.test(String(x.ObjectTypeNameVn).trim()))) || opts[0];
+    if (!a) throw new Error(`Định danh: câu "${q.ObjectTypeNameVn}" không có đáp án`);
+    answers.push({ QId: q.ObjectTypeId, AId: a.ObjectTypeId });
+  }
+  const up = await D('contract/update-contract-identify', { ObjId: objId, AnswerCollections: answers });
+  if (!ok(up) || result(up)?.IsError) throw new Error('Định danh lỗi: ' + errMsg(up));
+  onLog?.(`Đã định danh khách hàng (${answers.length} câu khảo sát)`);
+  return true;
+}
+
 // Cập nhật đơn bán thêm vào HĐ gốc: contract/cross-selling/validate -> update (cần OrderTag từ order/detail).
 async function crossSellContract(ctx, orderId, objContract) {
   const info = await orderDetail(ctx, orderId);
+  const objId = info.ObjId || (await searchContracts(objContract, ctx).catch(() => []))[0]?.objId;
+  if (objId) await ensureIdentified(ctx, objId);
   const v = await ctx.api(P(ctx, 'contract/cross-selling/validate'), { OrderId: orderId, OrderTag: info.OrderTag });
   const k = result(v)?.ValidateKey;
   if (!k) throw new Error('contract/cross-selling/validate: ' + reasons(v));

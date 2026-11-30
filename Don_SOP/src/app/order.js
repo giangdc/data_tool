@@ -582,8 +582,11 @@ export async function serviceDevices(service, pkgId, prepaid, providedCtx) {
 const DEV_KEYS = ['SubServiceTypeId', 'SubServiceTypeName', 'ParentName', 'ParentNameVN', 'GroupId', 'SubServiceId', 'SubServiceName', 'StatusId', 'StatusName', 'RevokeId', 'RevokeName', 'DeployTypeId', 'DeployTypeName', 'UseId', 'UseName', 'LanWire'];
 const eachDetail = (body, fn) => { for (const d of body.OrderDetails || [body]) { for (const s of d.Services || []) (s.ServiceDetail || []).forEach((x, i) => fn('svc', x, i, s)); for (const p of d.Products || []) (p.ProductDetail || []).forEach((x, i) => fn('prod', x, i, p)); } };
 // Ghép giá từ get-price-quotation vào 1 dòng chi tiết (như Portal): trường chính sách lấy từ Price[Default=1]
-function pricedLine(priced, tmpl) {
-  const p = (priced.Price || []).find((x) => x.Default === 1) || (priced.Price || [])[0];
+// pick = 'priced' (mặc định của createServiceQuote): chính sách mặc định 0đ mà dòng có chính sách khác > 0đ -> dùng chính sách có giá (đầu tiên trong danh sách)
+function pricedLine(priced, tmpl, pick) {
+  const list = priced.Price || [];
+  let p = list.find((x) => x.Default === 1) || list[0];
+  if (pick === 'priced' && p && !(p.TotalVAT > 0)) p = list.find((x) => x.TotalVAT > 0) || p;
   const out = { ...tmpl };
   for (const k of Object.keys(out)) {
     if (p && k in p && k !== 'Default' && k !== 'ServiceCode') out[k] = p[k];
@@ -593,7 +596,7 @@ function pricedLine(priced, tmpl) {
 }
 // Dựng thân order/validate: KH (có ảnh giấy tờ) dùng chung + địa chỉ + dòng dịch vụ/thiết bị đã gắn giá.
 // Dòng chi tiết của validate có đúng cấu trúc dòng trong request báo giá -> lấy request làm khuôn, đổ giá từ phản hồi.
-export function buildValidate(t, cust, reqPQ, pr, phone, service) {
+export function buildValidate(t, cust, reqPQ, pr, phone, service, pick) {
   const shell = clone(t.orderValidate || cust.orderValidate);
   const sp = t.orderValidate ? t.phone : cust.phone;
   const val = JSON.parse(JSON.stringify(shell).replaceAll(`"${sp}"`, JSON.stringify(phone)));
@@ -606,7 +609,7 @@ export function buildValidate(t, cust, reqPQ, pr, phone, service) {
       const lines = [];
       (rs[key] || []).forEach((pd, j) => {
         const tmpl = (rq[key] || [])[j] || (rq[key] || [])[0] || {};
-        const { line, price: p } = pricedLine(pd, tmpl);
+        const { line, price: p } = pricedLine(pd, tmpl, pick);
         if (!p) throw new Error(`App báo: Không tìm thấy chính sách giá cho ${pd.SubServiceName}${pd.PrePaidName ? ` (${pd.PrePaidName})` : ''}.`);
         lines.push(line); total += p.TotalVAT || 0;
         for (const e of [...(p.ExtendedServices || []), ...(key === 'ProductDetail' ? [] : [])]) {
@@ -730,7 +733,8 @@ export async function createServiceQuote(opts = {}) {
   const price = await ctx.api(P(v, 'order-info/get-price-quotation'), reqPQ);
   if (!ok(price) || !result(price)?.Key) throw new Error('Lấy báo giá lỗi: ' + errMsg(price));
   const pr = result(price);
-  const val = buildValidate(t, svcTpl()._customer, reqPQ, pr, phone, opts.service);
+  // Mặc định (QC chốt 2026-11-30): chính sách mặc định 0đ mà có chính sách có giá -> chọn chính sách có giá. policyPick: 'default' để giữ mặc định hệ thống.
+  const val = buildValidate(t, svcTpl()._customer, reqPQ, pr, phone, opts.service, opts.policyPick ?? 'priced');
   // opts.svcPhone: SĐT sử dụng dịch vụ (vd FSafe Go) khác SĐT khách hàng -> chỉ đổi ô SĐT của dịch vụ.
   if (opts.svcPhone) for (const k of [t.extKey || t.extKeys?.[0]].filter(Boolean)) if (val.ExtendedProperties?.[k]) val.ExtendedProperties[k].PhoneNumber = opts.svcPhone;
   if (X) X.val(val);
@@ -738,7 +742,11 @@ export async function createServiceQuote(opts = {}) {
   const lineItems = () => { const it = []; eachDetail(val, (kind, x) => it.push(kind === 'svc' ? `${x.SubServiceName}${x.PrePaidName ? ` (${x.PrePaidName})` : ''}` : `${x.SubServiceName} (${[x.StatusName, x.DeployTypeName].filter(Boolean).join(' + ')})`)); return it; };
   if (opts.dryRun) {
     const pol = (pr.Services?.[0]?.ServiceDetail?.[0] || pr.Products?.[0]?.ProductDetail?.[0])?.Price?.find((x) => x.Default === 1);
-    return { ok: true, totalVAT: total, items: lineItems(), policyName: pol?.PolicyName || '', title: (pol?.Title || []).join(', ') };
+    // Mọi chính sách giá báo giá trả cho từng dòng (để xem có chọn được chính sách khác mặc định không)
+    const pricing = [...(pr.Services || []).flatMap((x) => x.ServiceDetail || []), ...(pr.Products || []).flatMap((x) => x.ProductDetail || [])]
+      .map((d) => ({ name: `${d.SubServiceName}${d.PrePaidName ? ` (${d.PrePaidName})` : ''}${d.DeployTypeName ? ` (${d.StatusName} + ${d.DeployTypeName})` : ''}`,
+        options: (d.Price || []).map((p) => ({ default: p.Default === 1, policyId: p.PolicyId, policy: p.PolicyName, title: (p.Title || []).join(', '), totalVAT: p.TotalVAT })) }));
+    return { ok: true, totalVAT: total, items: lineItems(), policyName: pol?.PolicyName || '', title: (pol?.Title || []).join(', '), pricing };
   }
   if (X) return X.submit({ val, pr, reqPQ, items: lineItems() });
   val.PolicyKey = pr.Key; val.Confirm = 1; val.CustomerInfoDuplicate = null;
