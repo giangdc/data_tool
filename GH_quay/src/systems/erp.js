@@ -6,7 +6,9 @@ import { getContext, pageFor, ensureLoggedIn, waitUntil, sleep, debugShot } from
 const SEARCH_URL = () => config.erpUrl + config.erpSearchPath;
 const SEARCH_BOX = 'input[placeholder="Nhập số hợp đồng"]';
 // Nút tròn số thứ tự phiếu ở thanh bên trái ("1 ✓", "2 !") – class đổi theo trạng thái chọn nên nhận theo hình dạng
-const ticketButtons = (page) => page.locator('button.rz-button[style*="border-radius: 50%"]').filter({ hasText: /^\s*\d/ });
+// Giao diện 2026-11: mỗi phiếu là 1 thẻ (.ticket-item → .rz-card "Bấm để xem chi tiết phiếu") thay cho nút tròn.
+const ticketButtons = (page) => page.locator('button.rz-button[style*="border-radius: 50%"]').filter({ hasText: /^\s*\d/ })
+  .or(page.locator('.ticket-item .rz-card[title="Bấm để xem chi tiết phiếu"]'));
 // Trạng thái phiếu đã kết thúc -> không chọn để chạy luồng
 const FINAL_STATES = /thành công|hủy|huỷ|hoàn tất/i;
 
@@ -175,10 +177,25 @@ async function openSearchFrame(onLog, { reload = false } = {}) {
     };
     let item = await waitUntil(findMenu, { timeout: 10000 }).catch(() => null);
     if (!item) {
-      // Menu đang thu gọn (chỉ hiện icon) -> bấm nút mở rộng ở đầu thanh bên trái
-      await page.mouse.click(32, 80);
-      item = await waitUntil(findMenu, { timeout: 20000 }).catch(() => null);
+      // Menu đang thu gọn (chỉ hiện icon) -> bấm nút "Mở rộng menu" (giao diện 2026-11: mũi tên ở mép trái giữa màn;
+      // bản cũ: nút ở đầu thanh bên trái).
+      const expandBtn = page.locator('button.sidebar-collapse-btn, button[title="Mở rộng menu"]').first();
+      if (await expandBtn.isVisible().catch(() => false)) await expandBtn.click().catch(() => {});
+      else await page.mouse.click(32, 80);
+      item = await waitUntil(findMenu, { timeout: 10000 }).catch(() => null);
+      // Mục có thể nằm trong nhóm menu đang đóng -> mở lần lượt từng nhóm rồi tìm lại
       if (!item) {
+        const toggles = page.locator('a.nav-group-toggle:visible');
+        for (let i = 0, n = await toggles.count().catch(() => 0); i < n && !item; i++) {
+          await toggles.nth(i).click().catch(() => {});
+          item = await waitUntil(findMenu, { timeout: 1500 }).catch(() => null);
+        }
+      }
+      if (!item) {
+        // Ghi cấu trúc thanh menu trái để dò khi Fox ERP đổi giao diện
+        const dump = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.left < 120 && r.width > 0 && r.width < 400; })
+          .slice(0, 400).map((e) => { const r = e.getBoundingClientRect(); return `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).trim().replace(/\s+/g, '.')} [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}] title=${e.getAttribute('title') || e.getAttribute('aria-label') || ''} text=${e.children.length ? '' : (e.textContent || '').trim().slice(0, 40)}`; }).join('\n')).catch((e) => String(e));
+        try { (await import('node:fs')).writeFileSync(`${config.outputDir || 'output'}/debug/menu-dom.txt`, dump); } catch {}
         const shot = await debugShot(page, 'menu');
         throw new Error(`Không thấy menu "${MENU_TEXT}" trong Quản lý chuỗi cung ứng (${page.url()})${shot ? ` – ảnh: ${shot}` : ''}`);
       }
@@ -242,6 +259,7 @@ export async function openTicketPage(contract, onLog) {
   }).catch(() => false);
   if (!listed) {
     const shot = await debugShot(ticket, `ticket-${contract}`);
+    try { (await import('node:fs')).writeFileSync('output/debug/ticket-dom.html', await ticket.content()); } catch {}
     const text = (await ticket.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200);
     throw new Error(`Trang phiếu không hiện danh sách phiếu${text ? ` – trang hiện: "${text}"` : ''}${shot ? ` (ảnh: ${shot})` : ''}`);
   }
