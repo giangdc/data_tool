@@ -14,15 +14,14 @@ npm run ui            # mở http://localhost:3003
 # hoặc: bash install.sh  (tạo icon Desktop/menu + mở giao diện)
 ```
 
-Tài khoản inside: lần đầu mở tool, giao diện hiện ô **Tài khoản / Mật khẩu / OTP (nếu có)** → **Lưu & đăng nhập**.
-Tool lưu vào `.env` của máy này (quyền 600), lần sau mở tự đăng nhập. Đổi tài khoản/mật khẩu: link **Đổi tài khoản**
-(để trống mật khẩu/OTP = giữ nguyên). Vẫn sửa tay được trong `.env`: `INSIDE_USER`, `INSIDE_PASSWORD`, `INSIDE_OTP`.
+Điền tài khoản inside vào file `.env` (đã tạo sẵn; máy mới thì `cp .env.example .env`): `INSIDE_USER`, `INSIDE_PASSWORD`,
+`INSIDE_OTP` (chỉ điền nếu tài khoản bắt buộc OTP).
 
 Không cần trình duyệt: tool đăng nhập bằng form tài khoản + mật khẩu của `login-stag.fpt.net` (không qua IAM).
 
 ## Dùng giao diện
 
-1. Mở tool là tự đăng nhập bằng tài khoản đã lưu (hoặc bấm **Đăng nhập** / cứ tra cứu luôn – chưa có phiên thì tool tự đăng nhập). Phiên lưu trong `.cache/`;
+1. Bấm **Đăng nhập** (hoặc cứ tra cứu luôn – chưa có phiên thì tool tự đăng nhập). Phiên lưu trong `.cache/`;
    phiên hết hạn thì tool tự đăng nhập lại bằng tài khoản trong `.env`. Sửa `.env` không cần khởi động lại tool.
 2. Nhập **Số hợp đồng**, chọn **Năm** (khuyên chọn năm cụ thể: ~0.5s; "Toàn bộ" với HĐ nhiều hóa đơn mất ~15s) → **Tra cứu**.
 3. Bấm 1 dòng hóa đơn → khung **Chi tiết hóa đơn** hiện bên dưới; **Mở tab mới** để xem/in riêng.
