@@ -474,6 +474,7 @@ async function genTemplate(ctx, t, sel) {
     if (pk && pp) Services.push(genSvcLine(g, pk, pp));
   }
   if (sel.dv) Products.push(genProdLine(g, sel.dv));
+  for (const x of sel.extra || []) Products.push(genProdLine(g, x)); // thêm thiết bị cùng nhóm
   const S = Services.length ? [{ ServiceId: g.id, ServiceName: g.name, ServiceDetail: Services }] : [];
   const Pr = Products.length ? [{ ServiceId: g.id, ServiceName: g.name, ProductDetail: Products }] : [];
   const { ObjId, ...b } = GEN_BASE;
@@ -661,9 +662,15 @@ export async function createServiceQuote(opts = {}) {
     sel = { pk, pp, dv, dependsOnPkg: !!(t.gen ? t.gen.devs?.[0]?.dependsOnPkg : t.options.devices?.dependsOnPkg), retail: retailKind };
     // opts.extraItems: [{package, device?}] -> thêm thiết bị vào CÙNG đơn (chỉ nhóm thiết bị lẻ, vd Sản phẩm khác)
     if (opts.extraItems?.length) {
-      if (!retailKind || t.gen) throw new Error(`Nhóm "${opts.service}" chưa hỗ trợ nhiều thiết bị trên 1 đơn.`);
+      if (!retailKind && !t.gen) throw new Error(`Nhóm "${opts.service}" chưa hỗ trợ nhiều thiết bị trên 1 đơn.`);
       sel.extra = [];
-      for (const it of opts.extraItems) {
+      // Nhóm dựng từ API có thiết bị (vd Camera Only): thêm thiết bị cùng gói, chọn theo nhãn trong danh sách thiết bị của gói
+      if (t.gen) for (const it of opts.extraItems) {
+        const v2 = devs.find((d) => d.label === it.device) || pref(devs.filter((d) => norm(d.SubServiceName) === norm(it.device)))[0];
+        if (!v2) throw new Error(`App báo: Thiết bị "${it.device}" không áp dụng cho ${pk.name}${pp ? ' ' + pp.label : ''}.`);
+        sel.extra.push(v2);
+      }
+      if (!t.gen) for (const it of opts.extraItems) {
         const p2 = pks.find((x) => x.name === it.package) || pks.find((x) => norm(x.name) === norm(it.package)) || pks.find((x) => norm(x.name).endsWith(norm(it.package)));
         if (!p2) throw new Error(`App báo: Không có "${it.package}" tại địa chỉ này.`);
         const d2 = pref(await serviceDevices(opts.service, p2.id, undefined, ctx));
