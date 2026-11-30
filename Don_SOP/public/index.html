@@ -41,10 +41,14 @@
   .apperr .m { padding:12px 14px; font-size:14px; line-height:1.5; }
   .logs { margin-top:12px; background:#0f172a; color:#cbd5e1; border-radius:8px; padding:10px 12px; font:12px/1.6 ui-monospace,monospace; max-height:240px; overflow:auto; display:none; white-space:pre-wrap; }
   .policy { margin-top:10px; font-size:13px; }
+  .auth { float:right; display:flex; align-items:center; gap:10px; font-size:12px; }
+  .auth button.mini { background:#fff; color:var(--fpt2); }
+  @media (max-width:600px) { .auth { float:none; margin-bottom:8px; } }
 </style>
 </head>
 <body>
 <header>
+  <div class="auth"><span id="authSt">● Đang kiểm tra phiên…</span><button class="mini" id="btnLogin" onclick="relogin()">Đăng nhập lại</button></div>
   <h1>Tạo đơn hàng SOP</h1>
   <p>Tạo đơn (báo giá) + hợp đồng test trên SOP staging — Desktop (Portal qua API) hoặc Mobile (app SOP trên máy Android).</p>
 </header>
@@ -146,6 +150,20 @@ const $ = (id) => document.getElementById(id);
 const money = (n) => (n||0).toLocaleString('vi-VN') + ' đ';
 const fmt = (t) => { try { return new Date(t).toLocaleString('vi-VN'); } catch { return t; } };
 
+function showAuth(s, err) {
+  const t = s.expireAt ? new Date(s.expireAt).toLocaleTimeString('vi-VN', { hour:'2-digit', minute:'2-digit' }) : '';
+  $('authSt').textContent = err ? '● Đăng nhập lỗi: ' + err
+    : s.loggedIn ? `● Đã đăng nhập${s.user ? ' (' + s.user + ')' : ''} — đến ${t}`
+    : '● Chưa có phiên (tự đăng nhập khi tạo đơn)';
+}
+async function loadAuth() { try { showAuth(await (await fetch('/api/login')).json()); } catch {} }
+async function relogin() {
+  const b = $('btnLogin'); b.disabled = true; $('authSt').textContent = '● Đang đăng nhập…';
+  try { const r = await (await fetch('/api/login', { method:'POST' })).json(); showAuth(r, r.ok ? '' : r.error); }
+  catch (e) { showAuth({}, e.message); }
+  b.disabled = false;
+}
+loadAuth();
 async function loadDefaults() {
   const d = await (await fetch('/api/defaults')).json();
   if (d.phone) $('phone').placeholder = d.phone;

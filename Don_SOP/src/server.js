@@ -1,7 +1,7 @@
 // Giao diện web tạo đơn + API. Cổng mặc định 3008 (UI_PORT trong .env).
 import http from 'node:http';
 import fs from 'node:fs';
-import { createQuote, createContract, listWards, listStreets, listPackages, checkPrice, desktopServices, serviceTemplateInfo, createServiceQuote, servicePackages, serviceDevices } from './app/order.js';
+import { session, sessionStatus, createQuote, createContract, listWards, listStreets, listPackages, checkPrice, desktopServices, serviceTemplateInfo, createServiceQuote, servicePackages, serviceDevices } from './app/order.js';
 import { createMobileOrder, HOUSE_TYPES } from './app/order-mobile.js';
 import { searchContracts, contractInfo, crossServices, createCrossSell, crossSellContractFor } from './app/cross-sell.js';
 import { Adb } from './core/adb.js';
@@ -37,6 +37,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && req.url === '/api/defaults') {
       return send(res, 200, JSON.stringify({ phone: env.DEFAULT_PHONE || '', name: env.DEFAULT_NAME || '', address: [env.DEFAULT_ADDRESS, env.DEFAULT_WARD, env.DEFAULT_PROVINCE].filter(Boolean).join(', ') }));
+    }
+    // Phiên Sale Platform: xem trạng thái / đăng nhập lại (bỏ token cũ, đăng nhập bằng tài khoản trong .env)
+    if (req.method === 'GET' && req.url === '/api/login') return send(res, 200, JSON.stringify(sessionStatus()));
+    if (req.method === 'POST' && req.url === '/api/login') {
+      try { await session({ fresh: true }); return send(res, 200, JSON.stringify({ ok: true, ...sessionStatus() })); }
+      catch (e) { return send(res, 200, JSON.stringify({ ok: false, error: e.message, ...sessionStatus() })); }
     }
     if (req.method === 'GET' && req.url === '/api/history') {
       return send(res, 200, JSON.stringify(history()));
