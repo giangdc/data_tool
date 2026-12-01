@@ -27,9 +27,6 @@
   .who .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 6px; vertical-align: 1px; }
   .who.on .dot { background: var(--ok); }
   .login-bar a { font-size: 12px; color: var(--muted); }
-  #acctForm { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  #acctForm.hidden { display: none; }
-  #acctForm input { width: 150px; padding: 6px 10px; }
   main { max-width: 1400px; margin: 0 auto; padding: 16px 16px 40px; display: flex; flex-direction: column; gap: 16px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
   .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -89,16 +86,8 @@
   <span class="badge" id="envBadge">stag</span>
   <div class="login-bar">
     <span class="who" id="who"><span class="dot"></span><span id="whoText">Đang kiểm tra...</span></span>
-    <form id="acctForm" class="hidden" autocomplete="off">
-      <input id="acctUser" placeholder="Tài khoản inside" aria-label="Tài khoản inside" autocomplete="username">
-      <input id="acctPassword" type="password" placeholder="Mật khẩu" aria-label="Mật khẩu" autocomplete="current-password">
-      <input id="acctOtp" type="password" placeholder="OTP (nếu có)" aria-label="OTP" autocomplete="off">
-      <button id="btnSaveAcct" type="submit">Lưu &amp; đăng nhập</button>
-      <button id="btnCancelAcct" type="button" class="ghost">Hủy</button>
-    </form>
     <button id="btnLogin" class="ghost">Đăng nhập</button>
     <button id="btnLogout" class="ghost hidden">Đăng xuất</button>
-    <a href="#" id="acctEditLink" title="Tài khoản lưu trong file .env của máy này">Đổi tài khoản</a>
     <a id="insideLink" href="http://inside.fpt.net" target="_blank" rel="noopener">Mở inside ↗</a>
   </div>
 </header>
@@ -200,51 +189,9 @@ function setLogin(on, session) {
   $('btnLogout').classList.toggle('hidden', !on);
 }
 
-// Form tài khoản: lưu vào .env của máy này, lần sau mở tool tự đăng nhập. Không bao giờ nhận lại mật khẩu từ server
-let acct = { account: '', credentialsConfigured: false, otpConfigured: false };
-function showAcctForm(show) {
-  $('acctForm').classList.toggle('hidden', !show);
-  $('btnLogin').classList.toggle('hidden', show);
-  $('acctEditLink').classList.toggle('hidden', show);
-  $('btnCancelAcct').classList.toggle('hidden', !acct.credentialsConfigured);
-  if (!show) return;
-  $('acctUser').value = acct.account || '';
-  $('acctPassword').value = $('acctOtp').value = '';
-  $('acctPassword').placeholder = acct.credentialsConfigured ? 'Mật khẩu (trống = giữ nguyên)' : 'Mật khẩu';
-  $('acctOtp').placeholder = acct.otpConfigured ? 'OTP (trống = giữ nguyên)' : 'OTP (nếu có)';
-  (acct.account ? $('acctPassword') : $('acctUser')).focus();
-}
-
-$('acctForm').onsubmit = async (e) => {
-  e.preventDefault();
-  $('btnSaveAcct').disabled = true;
-  showMsg('info', 'Đang lưu tài khoản và đăng nhập inside', { elapsed: true });
-  try {
-    const r = await api('/api/settings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ user: $('acctUser').value, password: $('acctPassword').value, otp: $('acctOtp').value }),
-    });
-    acct = { ...acct, account: r.account, credentialsConfigured: true, otpConfigured: acct.otpConfigured || Boolean($('acctOtp').value.trim()) };
-    showAcctForm(false);
-    setLogin(true, r.session);
-    showMsg('ok', 'Đã lưu tài khoản (lần sau mở tool tự đăng nhập) và đăng nhập thành công');
-  } catch (err) {
-    // Lưu được nhưng đăng nhập lỗi -> giữ form để sửa lại
-    const cfg = await api('/api/config').catch(() => null);
-    if (cfg) acct = cfg;
-    handleErr(err);
-  } finally {
-    $('btnSaveAcct').disabled = false;
-  }
-};
-$('btnCancelAcct').onclick = () => { showAcctForm(false); showMsg('', ''); };
-$('acctEditLink').onclick = (e) => { e.preventDefault(); showAcctForm(true); };
-
 $('btnLogin').onclick = async () => {
-  if (!acct.credentialsConfigured) return showAcctForm(true);
   $('btnLogin').disabled = true;
-  showMsg('info', `Đang đăng nhập inside bằng tài khoản ${acct.account}`, { elapsed: true });
+  showMsg('info', 'Đang đăng nhập inside bằng tài khoản trong .env', { elapsed: true });
   try {
     const r = await api('/api/login', { method: 'POST' });
     setLogin(true, r.session);
@@ -422,13 +369,9 @@ $('detailFrame').onload = () => {
     const cfg = await api('/api/config');
     $('envBadge').textContent = cfg.env;
     $('insideLink').href = cfg.insideUrl;
-    acct = cfg;
     setLogin(cfg.loggedIn, cfg.session);
     if (!cfg.credentialsConfigured) {
-      showAcctForm(true);
-      showMsg('info', 'Máy này chưa có tài khoản inside. Nhập tài khoản + mật khẩu rồi bấm "Lưu & đăng nhập" (lưu lại cho lần sau).');
-    } else if (!cfg.loggedIn) {
-      $('btnLogin').click(); // đã lưu tài khoản -> tự đăng nhập
+      showMsg('err', 'Chưa điền INSIDE_USER / INSIDE_PASSWORD trong file .env của tool (thư mục Bill_Detail). Điền xong bấm "Đăng nhập", không cần khởi động lại.');
     }
   } catch (err) {
     showMsg('err', 'Không kết nối được server của tool: ' + err.message);

@@ -93,38 +93,74 @@ export async function runFlow(opts, onLog = () => {}, onState = () => {}) {
       onLog('[SCM] Tạm ứng đã được xác nhận – bỏ qua bước 5-6');
     } else {
       system = config.scmUrl;
-      // Vật tư quản lý MAC = vật tư có mã hàng trong ITEM_CODES (nguồn/phụ kiện không cần MAC).
-      // Phải nhập MAC vào kho (phiếu nhập) TRƯỚC, rồi mới nhập MAC vào phiếu tạm ứng để xác nhận.
-      let wanted = t.advanceItems.filter((i) => itemCodeFor(i.name)).map((i) => ({ name: i.name, need: i.qty }));
-      const others = t.advanceItems.filter((i) => !itemCodeFor(i.name)).map((i) => i.name);
+      // Thiết bị nào cần MAC: SCM quyết định (popup "Nhập MAC" của phiếu tạm ứng chỉ liệt kê chủng loại quản lý MAC).
+      // Chỉ ĐỌC popup rồi đóng; thứ tự thao tác vẫn là: tạo phiếu nhập (MAC vào kho) TRƯỚC -> xác nhận tạm ứng SAU.
+      let wanted;
+      try {
+        onLog(`[SCM] Đọc thiết bị cần MAC của phiếu ${record.advanceCode} (chỉ xem, không nhập)`);
+        wanted = (await scm.readMacCategories(record.advanceCode, onLog)).filter((c) => c.want > 0);
+      } catch (err) {
+        // Dự phòng: thiết bị trong lịch sử phiếu có khai trong ITEM_CODES
+        onLog(`⚠ Không đọc được từ SCM (${err.message}) – dùng ITEM_CODES trong .env`);
+        wanted = t.advanceItems.filter((i) => itemCodeFor(i.name)).map((i) => ({ name: i.name, need: i.qty }));
+      }
+      const macNames = new Set(wanted.map((w) => w.name.toLowerCase()));
+      const others = t.advanceItems.map((i) => i.name).filter((n) => !macNames.has(n.toLowerCase()));
       if (others.length) onLog(`[SCM] Không cần MAC: ${others.join(', ')}`);
-      if (!t.advanceItems.length) {
-        // Không đọc được vật tư từ lịch sử phiếu -> hỏi SCM chủng loại nào cần MAC
-        onLog(`[SCM] Đọc chủng loại cần MAC của phiếu ${record.advanceCode}`);
-        wanted = (await scm.readMacCategories(record.advanceCode, onLog)).filter((c) => c.need > 0);
-      }
-      // Mỗi lần chạy luôn tạo phiếu nhập MỚI với MAC mới (không trùng MAC đã dùng ở các lần trước)
       const used = usedMacs();
-      const items = wanted.map((c) => ({
-        name: c.name, code: itemCodeFor(c.name), macs: Array.from({ length: c.need }, () => randomMac(used)),
-      }));
-      let macs = items.flatMap((i) => i.macs);
-      if (items.length) {
-        set({ macs: formatMacs(items) });
-        onLog(`[SCM] Tạo phiếu nhập kho cho ${macs.length} thiết bị: ${record.macs}`);
-        const importCode = await scm.createImport(items, onLog, () => randomMac(used));
-        // MAC có thể đã được đổi nếu SCM báo trùng
-        set({ importCode, macs: formatMacs(items) });
-        macs = items.flatMap((i) => i.macs);
-        onLog(`[SCM] ✔ Tạo phiếu nhập ${importCode}`);
-      } else {
-        onLog('[SCM] Phiếu tạm ứng không có vật tư cần MAC');
+
+      // Xác nhận V2 không rõ/không thành công -> xem phiếu giao hàng tại quầy (Fox ERP) đã ghi nhận chưa:
+      // rồi -> làm tiếp; chưa -> tạo phiếu nhập MỚI (MAC mới, thay MAC cũ trong phiếu tạm ứng) rồi xác nhận lại.
+      const MAX_ROUNDS = 2;
+      for (let round = 1; ; round++) {
+        // Mỗi lượt luôn tạo phiếu nhập MỚI với MAC mới (không trùng MAC đã dùng) cho đủ SL đề nghị
+        const items = wanted.map((c) => ({
+          name: c.name, code: itemCodeFor(c.name), equipmentId: c.equipmentId,
+          macs: Array.from({ length: c.want ?? c.need }, () => randomMac(used)),
+        }));
+        let macs = items.flatMap((i) => i.macs);
+        if (items.length) {
+          set({ macs: formatMacs(items) });
+          onLog(`[SCM] Tạo phiếu nhập kho cho ${macs.length} thiết bị: ${record.macs}`);
+          const importCode = await scm.createImport(items, onLog, () => randomMac(used));
+          // MAC có thể đã được đổi nếu SCM báo trùng
+          set({ importCode, macs: formatMacs(items) });
+          macs = items.flatMap((i) => i.macs);
+          onLog(`[SCM] ✔ Tạo phiếu nhập ${importCode}`);
+        } else {
+          onLog('[SCM] Phiếu tạm ứng không có vật tư cần MAC');
+        }
+
+        let result;
+        let failure = '';
+        try {
+          result = await scm.confirmAdvance(record.advanceCode, macs, onLog);
+        } catch (err) {
+          result = 'error';
+          failure = err.message;
+          onLog(`⚠ [SCM] ${failure}`);
+        }
+        system = config.erpUrl;
+        await page.bringToFront();
+        if (result === 'ok') {
+          onLog('[SCM] ✔ Xác nhận tạm ứng – chờ Fox ERP đồng bộ');
+          t = await erp.waitAdvanceConfirmed(page, record.deliveryCode, onLog);
+          break;
+        }
+        onLog(`[Fox ERP] Kiểm tra phiếu giao hàng ${record.deliveryCode} đã ghi nhận xác nhận tạm ứng chưa`);
+        const checked = await erp.waitAdvanceConfirmed(page, record.deliveryCode, onLog, Math.min(config.syncWaitMs, 60000))
+          .catch(() => null);
+        if (checked) {
+          onLog('[Fox ERP] ✔ Phiếu giao hàng đã ghi nhận xác nhận tạm ứng – làm tiếp');
+          t = checked;
+          break;
+        }
+        if (round >= MAX_ROUNDS) {
+          throw new Error(`Xác nhận tạm ứng ${record.advanceCode} không thành công sau ${MAX_ROUNDS} lần${failure ? `: ${failure}` : ''}`);
+        }
+        onLog('[Fox ERP] Chưa ghi nhận – tạo phiếu nhập mới và xác nhận lại');
+        system = config.scmUrl;
       }
-      await scm.confirmAdvance(record.advanceCode, macs, onLog);
-      onLog('[SCM] ✔ Xác nhận tạm ứng – chờ Fox ERP đồng bộ');
-      system = config.erpUrl;
-      await page.bringToFront();
-      t = await erp.waitAdvanceConfirmed(page, record.deliveryCode, onLog);
       set(pick(t));
     }
     if (o.until === 'scm') return finish();

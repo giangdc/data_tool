@@ -36,7 +36,7 @@ export const config = {
   // Mặc định chạy ngầm (chọn lại được trên giao diện)
   headless: env('HEADLESS', 'true').toLowerCase() !== 'false',
   browser: env('BROWSER', 'auto').toLowerCase(),
-  uiPort: Number(env('UI_PORT')) || 3005,
+  uiPort: Number(env('UI_PORT')) || 3007,
 };
 
 /** Tài khoản Portal SOP: đọc lại .env mỗi lần (sửa trên giao diện / tay đều có hiệu lực ngay). Không log. */

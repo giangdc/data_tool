@@ -30,7 +30,7 @@ Chưa làm: bước **Thanh toán** sau khi có HĐ.
 ```bash
 cd SOP
 npm install
-npm run ui            # mở http://localhost:3005
+npm run ui            # mở http://localhost:3007
 # hoặc: bash install.sh  (cài thư viện + tạo icon Desktop/menu + mở giao diện)
 ```
 
@@ -85,7 +85,7 @@ npm run order -- --phone 0964633310 --service fpt-camera --field "Gói dịch v�
 | `SOP_USER`, `SOP_PASSWORD` | Tài khoản Portal SOP (nhập trên giao diện được) |
 | `DEFAULT_PHONE`, `DEFAULT_ADDRESS`, `DEFAULT_COORDS`, `DEFAULT_COMBO`, `DEFAULT_COMBO_INDEX`, `DEFAULT_PAYMENT` | Giá trị mặc định của form |
 | `HEADLESS` | `true` (mặc định) chạy ngầm, `false` hiện cửa sổ Chrome – chọn lại được trên giao diện |
-| `UI_PORT` | Cổng giao diện (mặc định 3005) |
+| `UI_PORT` | Cổng giao diện (mặc định 3007) |
 
 ## Cấu trúc
 
@@ -97,7 +97,7 @@ src/sop/flutter.js       điều khiển Flutter web: đọc nhãn qua semantics
 src/sop/order.js         luồng tạo đơn + HĐ; mã đơn/HĐ/link/bookport đọc từ response API sapi.fpt.vn
 src/sop/services.js      danh mục dịch vụ, bộ điền form chung (đọc tên ô qua semantics), giỏ hàng
 src/sop/customer.js      đối tượng KH (Cá nhân / Doanh nghiệp) + form doanh nghiệp
-src/server.js, cli.js    giao diện web (cổng 3005) + dòng lệnh
+src/server.js, cli.js    giao diện web (cổng 3007) + dòng lệnh
 khao-sat/                ghi chép khảo sát (KHAO_SAT.md) + script khảo sát (Chrome debug 9333, netlog chỉ ghi KEY)
 ```
 

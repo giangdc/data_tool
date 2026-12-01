@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { config, ROOT_DIR, saveEnvValue } from './core/env.js';
+import { config, ROOT_DIR } from './core/env.js';
 import { login, logout, hasSession, sessionInfo, readCredentials } from './core/auth.js';
 import { log } from './core/logger.js';
 import { findContracts, listBills, billDetail } from './inside/bills.js';
@@ -24,26 +24,8 @@ const routes = {
     loggedIn: hasSession(),
     session: sessionInfo(),
     // Chỉ báo có/không + tên tài khoản, không trả mật khẩu
-    ...(({ user, password, otp }) => ({ account: user, credentialsConfigured: Boolean(user && password), otpConfigured: Boolean(otp) }))(readCredentials()),
+    ...(({ user, password }) => ({ account: user, credentialsConfigured: Boolean(user && password) }))(readCredentials()),
   }),
-
-  // Lưu tài khoản vào .env của máy này rồi đăng nhập luôn. Mật khẩu / OTP để trống = giữ giá trị đang lưu
-  'POST /api/settings': async ({ body }) => {
-    const user = String(body.user ?? '').trim();
-    const password = String(body.password ?? '');
-    const otp = String(body.otp ?? '').trim();
-    if (!/^\S{2,100}$/.test(user)) throw Object.assign(new Error('Tài khoản không hợp lệ'), { status: 400 });
-    if (password.length > 100 || /[\r\n]/.test(password)) throw Object.assign(new Error('Mật khẩu không hợp lệ'), { status: 400 });
-    if (!password && !readCredentials().password) throw Object.assign(new Error('Nhập mật khẩu'), { status: 400 });
-    if (otp && !/^\S{4,20}$/.test(otp)) throw Object.assign(new Error('OTP không hợp lệ'), { status: 400 });
-    saveEnvValue('INSIDE_USER', user);
-    if (password) saveEnvValue('INSIDE_PASSWORD', password);
-    if (otp) saveEnvValue('INSIDE_OTP', otp);
-    logout();
-    billCache.clear();
-    await login();
-    return { loggedIn: true, session: sessionInfo(), account: user };
-  },
 
   'POST /api/login': async () => {
     await login();
@@ -123,18 +105,6 @@ async function serveDetail(res, query) {
   res.end(detailPage(escapeHtml(title), body));
 }
 
-// Chỉ nhận JSON: trang web lạ không gửi được application/json sang localhost (bị CORS chặn) -> không đổi được tài khoản
-async function readBody(req) {
-  if (req.method !== 'POST') return {};
-  if (!String(req.headers['content-type']).startsWith('application/json')) return {};
-  let raw = '';
-  for await (const chunk of req) {
-    raw += chunk;
-    if (raw.length > 100_000) throw Object.assign(new Error('Request quá lớn'), { status: 413 });
-  }
-  return raw ? JSON.parse(raw) : {};
-}
-
 function send(res, status, data, type = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   res.end(type.startsWith('application/json') ? JSON.stringify(data) : data);
@@ -149,7 +119,7 @@ const server = createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/detail') return await serveDetail(res, url.searchParams);
     const handler = routes[`${req.method} ${url.pathname}`];
     if (!handler) return send(res, 404, { error: 'Không tìm thấy' });
-    send(res, 200, await handler({ body: await readBody(req), query: url.searchParams }));
+    send(res, 200, await handler({ query: url.searchParams }));
   } catch (err) {
     log.error(err.message);
     send(res, err.status && err.status >= 400 && err.status < 500 ? err.status : 500, { error: err.message });

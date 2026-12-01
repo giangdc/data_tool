@@ -1,12 +1,14 @@
 // Fox ERP – màn "Thông tin phiếu giao dịch thiết bị" (Blazor Server + Radzen). Không có REST API -> điều khiển UI.
 // Mọi bước đều đọc trạng thái phiếu + "Lịch sử xử lý" trước, bước nào đã làm thì bỏ qua (chạy lại an toàn).
 import { config } from '../core/env.js';
-import { getContext, pageFor, ensureLoggedIn, waitUntil, sleep } from '../core/browser.js';
+import { getContext, pageFor, ensureLoggedIn, waitUntil, sleep, debugShot } from '../core/browser.js';
 
 const SEARCH_URL = () => config.erpUrl + config.erpSearchPath;
 const SEARCH_BOX = 'input[placeholder="Nhập số hợp đồng"]';
 // Nút tròn số thứ tự phiếu ở thanh bên trái ("1 ✓", "2 !") – class đổi theo trạng thái chọn nên nhận theo hình dạng
-const ticketButtons = (page) => page.locator('button.rz-button[style*="border-radius: 50%"]').filter({ hasText: /^\s*\d/ });
+// Giao diện 2026-11: mỗi phiếu là 1 thẻ (.ticket-item → .rz-card "Bấm để xem chi tiết phiếu") thay cho nút tròn.
+const ticketButtons = (page) => page.locator('button.rz-button[style*="border-radius: 50%"]').filter({ hasText: /^\s*\d/ })
+  .or(page.locator('.ticket-item .rz-card[title="Bấm để xem chi tiết phiếu"]'));
 // Trạng thái phiếu đã kết thúc -> không chọn để chạy luồng
 const FINAL_STATES = /thành công|hủy|huỷ|hoàn tất/i;
 
@@ -82,6 +84,8 @@ export async function readTicket(page) {
   const { fields, cards, body } = raw;
   const history = body.slice(body.indexOf('Lịch sử xử lý'));
   return {
+    // "Giao hàng" = phiếu giao hàng tại quầy (luồng của tool); loại khác (vd "Bán thiết bị") có màn hình khác
+    supportType: fields['Loại hỗ trợ'] || '',
     contract: fields['Hợp đồng'] || '',
     orderCode: fields['Mã đơn hàng'] || '',
     ticketStatus: fields['Trạng thái phiếu'] || '',
@@ -119,45 +123,157 @@ async function notifications(page) {
 
 const formField = (page, labelRe) => page.locator('.rz-form-field', { has: page.locator('label', { hasText: labelRe }) }).first();
 
-// Portal: chưa đăng nhập thì chuyển sang IAM. Còn /service/retail-counter KHÔNG chuyển (mở được nhưng không có user),
-// phiên của nó có được khi portal nhúng nó qua iframe -> phải đăng nhập ở portal.
-const PORTAL_URL = () => `${config.erpUrl}/app/supply-chain`;
+// ---------------------------------------------------------------- Mở trang tìm HĐ
+// Các trang /service/... (Blazor) KHÔNG chuyển sang trang đăng nhập khi không nhận phiên: trang phủ lớp
+// "Phiên đăng nhập đã hết hạn" (.session-overlay) chặn mọi thao tác (bấm tìm HĐ không mở tab phiếu).
+const overlayShown = (page) => page.locator('.session-overlay').first().isVisible().catch(() => false);
 
-/** Đăng nhập Fox ERP qua portal (tài khoản đã lưu / chờ đăng nhập tay). */
+const EXPIRED_MESSAGE = 'Fox ERP báo "Phiên đăng nhập đã hết hạn" – chạy lại (tool mở lại qua menu Quản lý chuỗi cung ứng);'
+  + ' vẫn lỗi thì đăng xuất/đăng nhập lại Fox-ERP trong cửa sổ trình duyệt của tool';
+
+/** Trang Fox ERP (tab phiếu) đang báo hết phiên -> dừng với thông báo rõ ràng thay vì chờ hết giờ. */
+async function assertSession(page, waitMs) {
+  const expired = await waitUntil(() => overlayShown(page), { timeout: waitMs, interval: 500 }).then(() => true, () => false);
+  if (expired) throw new Error(EXPIRED_MESSAGE);
+}
+
+const APP_URL = () => `${config.erpUrl}/app/supply-chain`;
+const MENU_TEXT = 'Quản lý giao dịch thiết bị';
+
+/**
+ * Mở trang tìm HĐ ĐÚNG ĐƯỜNG: Fox-ERP -> Quản lý chuỗi cung ứng -> menu "Quản lý giao dịch thiết bị".
+ * Trang tìm HĐ (/service/retail-counter) chạy trong iframe của app và chỉ nhận phiên khi mở theo đường này;
+ * mở thẳng link /service/retail-counter thì luôn báo "Phiên đăng nhập đã hết hạn". Trả { page, frame }.
+ */
+async function openSearchFrame(onLog, { reload = false } = {}) {
+  const page = await pageFor((u) => u.startsWith(APP_URL()) || isLoginPage(u), APP_URL());
+  if (reload && page.url().startsWith(APP_URL())) await page.reload({ waitUntil: 'domcontentloaded' });
+  // Chưa đăng nhập: app chuyển sang IAM (có thể trễ). Đăng nhập xong portal về trang chủ -> vào lại app.
+  for (let i = 1; ; i++) {
+    await waitUntil(() => isLoginPage(page.url()) || page.url().startsWith(APP_URL()), { timeout: 20000 }).catch(() => {});
+    await sleep(2500);
+    if (!isLoginPage(page.url())) {
+      if (page.url().startsWith(APP_URL())) break;
+      await page.goto(APP_URL(), { waitUntil: 'domcontentloaded' });
+      continue;
+    }
+    if (i > 3) throw new Error('Không đăng nhập được Fox ERP (vẫn ở trang đăng nhập IAM) – hãy đăng nhập tay trong cửa sổ trình duyệt rồi chạy lại');
+    await page.locator('#username, input[name="username"]').first().waitFor({ timeout: 15000 }).catch(() => {});
+    await sleep(1000); // form IAM vẽ xong mới điền, điền sớm bị xoá
+    await ensureLoggedIn(page, { system: 'Fox ERP', isLoginPage, autoLogin, onLog });
+    await waitUntil(() => !isLoginPage(page.url()), { timeout: 30000 }).catch(() => {});
+    await sleep(3000);
+    if (!isLoginPage(page.url()) && !page.url().startsWith(APP_URL())) await page.goto(APP_URL(), { waitUntil: 'domcontentloaded' });
+  }
+  await sleep(3000); // app vẽ menu
+
+  const searchFrame = async () => page.frames().find((f) => f.url().replace(/\/$/, '').startsWith(SEARCH_URL()));
+  if (!(await searchFrame())) {
+    onLog(`[Fox ERP] Mở Quản lý chuỗi cung ứng → ${MENU_TEXT}`);
+    const findMenu = async () => {
+      const h = await page.evaluateHandle((t) => [...document.querySelectorAll('body *')].find((e) => e.children.length === 0
+        && e.offsetParent !== null && e.textContent.normalize('NFC').trim() === t), MENU_TEXT.normalize('NFC'));
+      return h.asElement();
+    };
+    let item = await waitUntil(findMenu, { timeout: 10000 }).catch(() => null);
+    if (!item) {
+      // Menu đang thu gọn (chỉ hiện icon) -> bấm nút "Mở rộng menu" (giao diện 2026-11: mũi tên ở mép trái giữa màn;
+      // bản cũ: nút ở đầu thanh bên trái).
+      const expandBtn = page.locator('button.sidebar-collapse-btn, button[title="Mở rộng menu"]').first();
+      if (await expandBtn.isVisible().catch(() => false)) await expandBtn.click().catch(() => {});
+      else await page.mouse.click(32, 80);
+      item = await waitUntil(findMenu, { timeout: 10000 }).catch(() => null);
+      // Mục có thể nằm trong nhóm menu đang đóng -> mở lần lượt từng nhóm rồi tìm lại
+      if (!item) {
+        const toggles = page.locator('a.nav-group-toggle:visible');
+        for (let i = 0, n = await toggles.count().catch(() => 0); i < n && !item; i++) {
+          await toggles.nth(i).click().catch(() => {});
+          item = await waitUntil(findMenu, { timeout: 1500 }).catch(() => null);
+        }
+      }
+      if (!item) {
+        // Ghi cấu trúc thanh menu trái để dò khi Fox ERP đổi giao diện
+        const dump = await page.evaluate(() => [...document.querySelectorAll('body *')].filter((e) => { const r = e.getBoundingClientRect(); return e.offsetParent !== null && r.left < 120 && r.width > 0 && r.width < 400; })
+          .slice(0, 400).map((e) => { const r = e.getBoundingClientRect(); return `${e.tagName.toLowerCase()}.${String(e.className?.baseVal ?? e.className).trim().replace(/\s+/g, '.')} [${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)}] title=${e.getAttribute('title') || e.getAttribute('aria-label') || ''} text=${e.children.length ? '' : (e.textContent || '').trim().slice(0, 40)}`; }).join('\n')).catch((e) => String(e));
+        try { (await import('node:fs')).writeFileSync(`${config.outputDir || 'output'}/debug/menu-dom.txt`, dump); } catch {}
+        const shot = await debugShot(page, 'menu');
+        throw new Error(`Không thấy menu "${MENU_TEXT}" trong Quản lý chuỗi cung ứng (${page.url()})${shot ? ` – ảnh: ${shot}` : ''}`);
+      }
+    }
+    await item.click();
+  }
+  const frame = await waitUntil(searchFrame, { timeout: 30000, message: `Bấm "${MENU_TEXT}" nhưng không mở được trang tìm HĐ` });
+  await frame.locator(SEARCH_BOX).waitFor({ timeout: 30000 });
+  return { page, frame };
+}
+
+/** Tab phiếu của HĐ đã mở sẵn trong cửa sổ của tool (người dùng tự mở / lần chạy trước) và đang hiện phiếu. */
+async function findOpenTicket(contract) {
+  const ctx = await getContext();
+  for (const p of ctx.pages()) {
+    const u = p.url().replace(/\/$/, '');
+    if (!u.startsWith(`${config.erpUrl}/service`) || u === SEARCH_URL()) continue;
+    if (await overlayShown(p)) continue;
+    if (!(await ticketButtons(p).count().catch(() => 0))) continue;
+    const text = await p.locator('body').innerText().catch(() => '');
+    if (text.toUpperCase().includes(contract.toUpperCase())) return p;
+  }
+  return null;
+}
+
+/** Đăng nhập Fox ERP qua portal (tài khoản đã lưu / chờ đăng nhập tay) – dùng cho nút "Đăng nhập" trên giao diện. */
 export async function login(onLog) {
-  const page = await pageFor((u) => u.startsWith(PORTAL_URL()) || isLoginPage(u), PORTAL_URL());
+  const page = await pageFor((u) => u.startsWith(APP_URL()) || isLoginPage(u), APP_URL());
   await ensureLoggedIn(page, { system: 'Fox ERP', isLoginPage, autoLogin, onLog });
-  // Chờ portal nạp iframe màn giao dịch thiết bị để service nhận phiên (không thấy cũng chạy tiếp)
-  await waitUntil(async () => page.frames().some((f) => f.url().startsWith(SEARCH_URL())), { timeout: 15000 }).catch(() => {});
+  await waitUntil(() => !isLoginPage(page.url()), { timeout: 30000 }).catch(() => {});
   return page;
 }
 
 /** Đăng xuất: các trang có phiên đăng nhập + trang để kiểm tra đã ra màn đăng nhập. */
-export const session = { origins: () => [config.erpUrl, config.erpIamUrl], checkUrl: PORTAL_URL, isLoginPage };
+export const session = { origins: () => [config.erpUrl, config.erpIamUrl], checkUrl: APP_URL, isLoginPage };
 
 /** Bước 1: tìm HĐ -> mở tab phiếu (q1 là token mã hoá, không mở thẳng bằng số HĐ được). */
 export async function openTicketPage(contract, onLog) {
-  await login(onLog);
-  const page = await pageFor((u) => u.replace(/\/$/, '') === SEARCH_URL(), SEARCH_URL());
-  if (page.url().replace(/\/$/, '') !== SEARCH_URL()) await page.goto(SEARCH_URL(), { waitUntil: 'domcontentloaded' });
-  const box = page.locator(SEARCH_BOX);
-  await box.waitFor({ timeout: 30000 });
-  await sleep(1500); // chờ Blazor nối circuit, gõ sớm quá sẽ mất ký tự
-  await box.fill(contract);
-  await box.press('Tab');
+  const opened = await findOpenTicket(contract);
+  if (opened) {
+    onLog(`[Fox ERP] Dùng tab phiếu HĐ ${contract} đang mở sẵn`);
+    await opened.bringToFront();
+    return opened;
+  }
+  let ticket = null;
+  for (let attempt = 1; attempt <= 2 && !ticket; attempt++) {
+    const { page, frame } = await openSearchFrame(onLog, { reload: attempt > 1 });
+    const box = frame.locator(SEARCH_BOX);
+    await sleep(1500); // chờ Blazor nối circuit, gõ sớm quá sẽ mất ký tự
+    await box.fill(contract);
+    await box.press('Tab');
 
-  const popup = (await getContext()).waitForEvent('page', { timeout: 20000 }).catch(() => null);
-  await page.locator(`${SEARCH_BOX} + button`).click();
-  const ticket = await popup;
-  if (!ticket) {
-    const msg = (await notifications(page)).join(' | ');
+    const popup = (await getContext()).waitForEvent('page', { timeout: 20000 }).catch(() => null);
+    await frame.locator(`${SEARCH_BOX} + button`).click({ timeout: 10000 }).catch(() => {});
+    ticket = await popup;
+    if (ticket) break;
+    if (attempt === 1) {
+      onLog(`…chưa mở được tab phiếu${(await overlayShown(frame)) ? ' (báo hết phiên)' : ''} – mở lại ${MENU_TEXT} và thử lại`);
+      continue;
+    }
+    const msg = (await notifications(frame)).join(' | ');
+    const expired = await overlayShown(frame);
+    await debugShot(page, `search-${contract}`);
+    if (!msg && expired) throw new Error(EXPIRED_MESSAGE);
     throw new Error(`Không mở được phiếu của HĐ ${contract}${msg ? `: ${msg}` : ' (sai số HĐ hoặc tài khoản không có quyền?)'}`);
   }
   await ticket.waitForLoadState('domcontentloaded');
   await ticket.bringToFront();
-  await waitUntil(async () => (await ticketButtons(ticket).count()) > 0 || /Dữ liệu không đúng/.test(await ticket.locator('body').innerText()), {
-    timeout: 40000, message: 'Trang phiếu không hiện danh sách phiếu',
-  });
+  await assertSession(ticket, 3000);
+  const listed = await waitUntil(async () => (await ticketButtons(ticket).count()) > 0 || /Dữ liệu không đúng/.test(await ticket.locator('body').innerText()), {
+    timeout: 40000,
+  }).catch(() => false);
+  if (!listed) {
+    const shot = await debugShot(ticket, `ticket-${contract}`);
+    try { (await import('node:fs')).writeFileSync('output/debug/ticket-dom.html', await ticket.content()); } catch {}
+    const text = (await ticket.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 200);
+    throw new Error(`Trang phiếu không hiện danh sách phiếu${text ? ` – trang hiện: "${text}"` : ''}${shot ? ` (ảnh: ${shot})` : ''}`);
+  }
   if (!(await ticketButtons(ticket).count())) throw new Error(`HĐ ${contract}: ${await ticket.locator('body').innerText()}`.slice(0, 300));
   return ticket;
 }
@@ -176,8 +292,12 @@ export async function selectTicket(page, { deliveryCode, onLog }) {
     await waitIdle(page);
     const t = await waitUntil(async () => {
       const r = await readTicket(page);
-      return r.deliveryCode && r.ticketStatus ? r : null;
+      return (r.deliveryCode && r.ticketStatus) || r.supportType ? r : null;
     }, { timeout: 30000, message: 'Không đọc được thông tin phiếu' });
+    if (!/^Giao hàng$/i.test(t.supportType)) {
+      seen.push(`phiếu ${i + 1}: ${t.supportType || 'không rõ loại'} (không phải Giao hàng)`);
+      continue;
+    }
     seen.push(`${t.deliveryCode} (${t.ticketStatus})`);
     if (deliveryCode ? t.deliveryCode === deliveryCode : !FINAL_STATES.test(t.ticketStatus)) {
       if (total > 1) onLog?.(`Chọn phiếu ${i + 1}/${total}: ${t.deliveryCode}`);
@@ -186,12 +306,14 @@ export async function selectTicket(page, { deliveryCode, onLog }) {
   }
   throw new Error(deliveryCode
     ? `Không thấy phiếu ${deliveryCode} trên HĐ này`
-    : `HĐ không còn phiếu nào chưa xử lý xong: ${seen.join(', ')}`);
+    : `HĐ không có phiếu Giao hàng tại quầy nào cần xử lý: ${seen.join(', ')}`);
 }
 
 /** Tải lại trang phiếu (Blazor không tự cập nhật dữ liệu đồng bộ từ SCM/GHTK) rồi mở lại đúng phiếu. */
 export async function reloadTicket(page, deliveryCode) {
   await page.reload({ waitUntil: 'domcontentloaded' });
+  // Chạy lâu (chờ SCM/GHTK) phiên Fox ERP có thể hết hạn giữa chừng
+  await assertSession(page, 2000);
   await waitIdle(page);
   return selectTicket(page, { deliveryCode });
 }
@@ -270,14 +392,14 @@ export async function requestAdvance(page, onLog) {
 }
 
 /** Chờ SCM xác nhận tạm ứng đồng bộ về phiếu (Lịch sử: "Xác nhận tạm ứng thành công"). */
-export async function waitAdvanceConfirmed(page, deliveryCode, onLog) {
+export async function waitAdvanceConfirmed(page, deliveryCode, onLog, timeout = config.syncWaitMs) {
   return waitUntil(async () => {
     const t = await reloadTicket(page, deliveryCode);
     if (t.advanceConfirmed) return t;
     onLog('…chờ SCM đồng bộ xác nhận tạm ứng về Fox ERP');
     await sleep(5000);
     return null;
-  }, { timeout: config.syncWaitMs, interval: 0, message: `Quá ${config.syncWaitMs / 1000}s Fox ERP chưa nhận xác nhận tạm ứng từ SCM` });
+  }, { timeout, interval: 0, message: `Quá ${timeout / 1000}s Fox ERP chưa nhận xác nhận tạm ứng từ SCM` });
 }
 
 /** Bước 7: chọn đơn vị vận chuyển -> Lưu phiếu -> Đóng hàng hoàn tất (tạo vận đơn). Trả mã vận đơn. */

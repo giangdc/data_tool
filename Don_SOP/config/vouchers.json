@@ -1,0 +1,107 @@
+{
+ "_note": "Phiếu mua hàng thử lần lượt theo thứ tự cho đơn Internet Desktop; phiếu lỗi -> dùng phiếu kế tiếp; hết phiếu -> tạo đơn không phiếu. Mẫu lấy từ đơn Portal HCMVE0026YD6 (2026-11-30). Tài khoản tool không có quyền vouchers/list nên chưa tự lấy danh sách. Bổ sung 2026-11-30: phiếu lấy từ các đơn staging có gắn phiếu (chỉ phiếu áp cho Giga, sub 14).",
+ "Internet": [
+  {
+   "Code": "CA454650KNET",
+   "TypeId": 0,
+   "InputType": 1,
+   "InputTypeL2": 0,
+   "OriginalDiscount": 0,
+   "OriginalDiscountVAT": 0,
+   "Quota": 0,
+   "Gold": 0,
+   "RegisterTypeId": 0,
+   "PolicyGroupId": 0,
+   "ApplyTypeId": 0,
+   "PromotionTypeId": 0,
+   "RefId": 0,
+   "RefSource": "Ftel",
+   "RefCode": null,
+   "Apply": [
+    {
+     "ServiceId": 1,
+     "SubServiceTypeId": 1,
+     "SubServiceId": 14,
+     "ServiceCode": 56,
+     "OriginalDiscount": 45455,
+     "OriginalDiscountVAT": 50000,
+     "Value": "Voucher giảm 50k NET BASIC isc test",
+     "Dismonth": 0,
+     "IsDeductOrder": 1,
+     "StatusId": -1,
+     "RevokeId": -1,
+     "DeployTypeId": 1,
+     "Qty": 0
+    }
+   ]
+  },
+  {
+   "Code": "CA5209GIAM10K3THANG",
+   "TypeId": 0,
+   "InputType": 1,
+   "InputTypeL2": 0,
+   "OriginalDiscount": 0,
+   "OriginalDiscountVAT": 0,
+   "Quota": 0,
+   "Gold": 0,
+   "RegisterTypeId": 0,
+   "PolicyGroupId": 0,
+   "ApplyTypeId": 0,
+   "PromotionTypeId": 0,
+   "RefId": 0,
+   "RefSource": "Ftel",
+   "RefCode": null,
+   "Apply": [
+    {
+     "ServiceId": 1,
+     "SubServiceTypeId": 1,
+     "SubServiceId": 14,
+     "ServiceCode": 56,
+     "OriginalDiscount": 54545,
+     "OriginalDiscountVAT": 60000,
+     "Value": "Giảm 10 mỗi tháng trong 3 Tháng",
+     "Dismonth": 0,
+     "IsDeductOrder": 1,
+     "StatusId": -1,
+     "RevokeId": -1,
+     "DeployTypeId": 1,
+     "Qty": 0
+    }
+   ]
+  },
+  {
+   "Code": "CA5024TESTNET",
+   "TypeId": 0,
+   "InputType": 1,
+   "InputTypeL2": 0,
+   "OriginalDiscount": 0,
+   "OriginalDiscountVAT": 0,
+   "Quota": 0,
+   "Gold": 0,
+   "RegisterTypeId": 0,
+   "PolicyGroupId": 0,
+   "ApplyTypeId": 0,
+   "PromotionTypeId": 0,
+   "RefId": 0,
+   "RefSource": "Ftel",
+   "RefCode": null,
+   "Apply": [
+    {
+     "ServiceId": 1,
+     "SubServiceTypeId": 1,
+     "SubServiceId": 14,
+     "ServiceCode": 56,
+     "OriginalDiscount": 36364,
+     "OriginalDiscountVAT": 40000,
+     "Value": "Test NET",
+     "Dismonth": 0,
+     "IsDeductOrder": 1,
+     "StatusId": -1,
+     "RevokeId": -1,
+     "DeployTypeId": 1,
+     "Qty": 0
+    }
+   ]
+  }
+ ]
+}
