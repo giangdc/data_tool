@@ -139,12 +139,27 @@ export async function orderDetail(ctx, orderId) {
   return info;
 }
 
+// Đơn có Tổng đài Oncall: contract/validate báo "Bạn chưa cập nhật thông tin triển khai Oncall" nếu thiếu
+// thông tin kỹ thuật (Portal: bước "Thông tin kỹ thuật Oncall"). Chỉ đơn Oncall còn trống mới được điền,
+// giá trị theo đơn Portal mẫu HCMXD0026YH0 (QC chốt 2026-12-01). API lấy từ app Sale (main.dart.js).
+const ONCALL_SERVICE_ID = 8;
+const ONCALL_DEPLOY = { NetworkProviderId: 2, NetworkProviderName: 'Viettel', NetworkPhoneNumber: '1800', ModemInfo: 'test', CallIOFormat: [{ Id: 1, Name: 'Gọi vào' }] };
+async function ensureOncallDeploy(ctx, orderId, orderTag) {
+  const D = (p) => `gateway/d2d/${ctx.instanceVer}/api/${p}`;
+  const cur = result(await ctx.api(D('oncall/deploy'), { OrderId: orderId, OrderTag: orderTag }));
+  if (cur?.Deploy?.OncallDeploy) return; // đã có thông tin triển khai (vd QC tự cập nhật trên Portal) -> giữ nguyên
+  const r = await ctx.api(D('oncall/update-deploy'), { OrderId: orderId, OrderTag: cur?.OrderTag || orderTag, IsHaveOncall: cur?.IsHaveOncall ?? 0,
+    Deploy: { ...(cur?.Deploy || {}), OncallDeploy: clone(ONCALL_DEPLOY) } });
+  if (!ok(r)) throw new Error('Cập nhật thông tin triển khai Oncall lỗi: ' + errMsg(r));
+}
+
 // Tạo HỢP ĐỒNG từ 1 đơn đã có. Trả { contractCode, objId, orderCode }
 export async function createContract(orderId, providedCtx) {
   const ctx = providedCtx || await session();
   const v = ctx.instanceVer;
   const info = await orderDetail(ctx, orderId);
   const orderCode = info.OrderCode;
+  if ((info.ServiceList || []).includes(ONCALL_SERVICE_ID)) await ensureOncallDeploy(ctx, orderId, info.OrderTag);
   const val = await ctx.api(P(v, 'contract/validate'), { OrderId: orderId, OrderTag: info.OrderTag });
   const k1 = result(val)?.ValidateKey;
   if (!k1) throw new Error('contract/validate lỗi: ' + errMsg(val));
