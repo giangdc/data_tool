@@ -2254,7 +2254,32 @@
        "prepaid": "Gói 6T (6T+0)"
       }
      ],
-     "netDevice": true
+     "netDevice": true,
+     "netDeviceLine": {
+      "ItemType": 2,
+      "TransactionTypeId": 1,
+      "TransactionTypeName": "Trang bị",
+      "ServiceId": 1,
+      "SubServiceTypeId": 4,
+      "SubServiceTypeName": "Thiết bị Net",
+      "ParentName": "Modem",
+      "ParentNameVN": "Modem",
+      "GroupId": 0,
+      "SubServiceId": 2,
+      "SubServiceName": "Vigor 2910",
+      "StatusId": 2,
+      "StatusName": "Mới",
+      "RevokeId": 0,
+      "RevokeName": "Không",
+      "DeployTypeId": 1,
+      "DeployTypeName": "TIN/PNC",
+      "UseId": null,
+      "UseName": null,
+      "LanWire": 0,
+      "Qty": 1,
+      "ApplySubServiceTypeId": 1,
+      "ServiceName": "Internet"
+     }
     }
    ]
   },
