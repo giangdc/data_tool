@@ -663,7 +663,7 @@ export async function createServiceQuote(opts = {}) {
     if (want.device && !dv) throw new Error(`App báo: Thiết bị "${want.device}" không áp dụng cho ${pk.name}${pp ? ' ' + pp.label : ''}.`);
     if (retailKind && !dv) throw new Error('App báo: Chưa chọn thiết bị.');
     sel = { pk, pp, dv, dependsOnPkg: !!(t.gen ? t.gen.devs?.[0]?.dependsOnPkg : t.options.devices?.dependsOnPkg), retail: retailKind };
-    // opts.extraItems: [{package, device?}] -> thêm thiết bị vào CÙNG đơn (chỉ nhóm thiết bị lẻ, vd Sản phẩm khác)
+    // opts.qty: số lượng thiết bị đầu (Sản phẩm khác). opts.extraItems: [{package, device?, qty?}] -> thêm thiết bị vào CÙNG đơn (chỉ nhóm thiết bị lẻ, vd Sản phẩm khác)
     if (opts.extraItems?.length) {
       if (!retailKind && !t.gen) throw new Error(`Nhóm "${opts.service}" chưa hỗ trợ nhiều thiết bị trên 1 đơn.`);
       sel.extra = [];
@@ -679,7 +679,7 @@ export async function createServiceQuote(opts = {}) {
         const d2 = pref(await serviceDevices(opts.service, p2.id, undefined, ctx));
         const v2 = it.device ? (d2.find((d) => d.label === it.device) || d2.find((d) => norm(d.SubServiceName) === norm(it.device))) : d2[0];
         if (!v2) throw new Error(`App báo: Thiết bị "${it.device || p2.name}" không có tình trạng/triển khai phù hợp.`);
-        sel.extra.push(v2);
+        sel.extra.push(it.qty > 1 ? { ...v2, Qty: Number(it.qty) } : v2);
       }
     }
   }
@@ -712,12 +712,12 @@ export async function createServiceQuote(opts = {}) {
     if (!sel || t.gen) return body;
     eachDetail(body, (kind, x, i) => {
       if (kind === 'svc' && i === 0 && sel.pp) Object.assign(x, { SubServiceId: sel.pk.id, SubServiceName: sel.pk.name, PrePaid: sel.pp.prepaid, PrePaidName: sel.pp.label, MonthUsed: sel.pp.months, Key: sel.pp.key });
-      if (kind === 'prod' && i === 0 && sel.dv) { for (const k of DEV_KEYS) if (k in sel.dv) x[k] = sel.dv[k]; if (sel.dependsOnPkg) { x.ApplySubServiceId = sel.pk.id; x.ApplyPrePaid = sel.pp.prepaid; } }
+      if (kind === 'prod' && i === 0 && sel.dv) { for (const k of DEV_KEYS) if (k in sel.dv) x[k] = sel.dv[k]; if (opts.qty > 1) x.Qty = Number(opts.qty); if (sel.dependsOnPkg) { x.ApplySubServiceId = sel.pk.id; x.ApplyPrePaid = sel.pp.prepaid; } }
     });
     if (!sel.dv) for (const d of body.OrderDetails || [body]) if (d.Products) d.Products = [];
     if (sel.dv && sel.extra?.length) for (const d of body.OrderDetails || [body]) for (const pg of d.Products || []) {
       const first = pg.ProductDetail?.[0];
-      if (first && pg.ProductDetail.length === 1) for (const v2 of sel.extra) { const x = clone(first); for (const k of DEV_KEYS) if (k in v2) x[k] = v2[k]; pg.ProductDetail.push(x); }
+      if (first && pg.ProductDetail.length === 1) for (const v2 of sel.extra) { const x = clone(first); for (const k of DEV_KEYS) if (k in v2) x[k] = v2[k]; x.Qty = v2.Qty || 1; pg.ProductDetail.push(x); }
     }
 
     return body;
