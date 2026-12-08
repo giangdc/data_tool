@@ -29,6 +29,7 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/net.mjs` | Lệnh `keys / scan / create / contract`, dùng `src/app/order.js` (`createQuote`, `createContract`, `checkPrice`, `listPackages`) |
 | `net-nhanh/cam.sh` + `cam.mjs` | Camera: `scan / check / create` (dùng `createServiceQuote`), mặc định từng nhóm ở `DEF` — xem §4 |
 | `net-nhanh/play.sh` + `play.mjs` | FPT Play: `list / check / create [nobox|box[=tên box]] [gói] [chu kỳ]` — xem §6 |
+| `net-nhanh/fsafe.sh` + `fsafe.mjs` | FSafe Go: `list / check / create [gói|1|3|5] [chu kỳ|1T|3T|6T]` — xem §7 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -108,3 +109,17 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 - Box chọn được: Box 4K, FPT TV 4K FX6 (Vat tu IPTV), FPT Play Box S550 / T550 / S500 / T590 / 650 (Mới hoặc Cũ) / S400.
 - **FPT Play Stand Alone** (ServiceId 5, `SA=1 ./play.sh ...`): gói Cine / Premium / V.VIP 1 / V.VIP 2, box FPT Play Box 650. order/validate báo **"Số <SMS_PHONE> đã được gắn với hợp đồng SGABP5088"** → SĐT liên hệ đã có HĐ Play SA nên chưa tạo được (khác nhóm 7).
 - Đơn đã tạo 08/12: **HCMXK0026Z0O** (không box, 180.000đ), **HCMXK0026Z0P** (+ Box S550, 1.860.000đ); có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+## 7. "Tạo đơn FSafe Go" — ServiceId 12, khảo sát 08/12/2026
+
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./fsafe.sh create          # F-Safe Go - 1 device · Gói 1T (1T+0) · 50.000đ
+./fsafe.sh create 3 6T     # gói 3 device, chu kỳ 6T (gói: 1 | 3 | 5 device; chu kỳ: 1T | 3T | 6T)
+./fsafe.sh check [gói] [chu kỳ]   # order/validate, KHÔNG sinh đơn
+./fsafe.sh list            # báo giá thử 9 tổ hợp gói × chu kỳ
+```
+- Dịch vụ không thiết bị, bán riêng được (không cần Internet). Khuôn `gen` trong `config/service-templates.json` (`fsafe-go/packages`, validate `validate-fsafe-go-service-info`, `extKey: FSafeGo`).
+- 9/9 tổ hợp có chính sách, **cùng 50.000đ** (chính sách test "fsafe go - 05/11") — giá không đổi theo số thiết bị / chu kỳ.
+- SĐT tài khoản FSafe (`ExtendedProperties.FSafeGo.PhoneNumber`) = số ngẫu nhiên `0868650xxx` (`FSAFE_PHONE=...` để cố định); SĐT liên hệ = `SMS_PHONE` (§0). Dùng lại số vừa lên đơn (chưa có HĐ) vẫn qua order/validate — chưa thử khi đã có HĐ (cross-sell.js ghi "mỗi số chỉ đăng ký 1 lần").
+- Đơn đã tạo 08/12: **HCMXK0026Z0Q** (1 device · 1T · 50.000đ). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
