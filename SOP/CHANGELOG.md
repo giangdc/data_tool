@@ -1,5 +1,17 @@
 # Changelog – SOP Order Tool
 
+## v0.6.0 – 2026-12-08
+
+**⚡ Tạo nhanh (API)** – khung mới ở đầu trang, không mở trình duyệt:
+- Tick dịch vụ → **Tạo đơn**: mỗi dịch vụ 1 đơn (đơn + HĐ), chạy lần lượt, ~8–25s/đơn (thay ~2–3 phút bấm portal).
+  14 lựa chọn: Internet · Internet + Ultra Fast · VioEdu · FPT Play (không box / kèm box) · Play Stand Alone (không box / kèm box) ·
+  Camera Only · Camera Combo · VIP 247 · FSafe Go · Oncall · Smart Home · Tivi. SIM data, HyperFast, Camera B2B ghi lý do chưa tạo được.
+- Bảng lượt đang chạy (Mã đơn, Số HĐ hoặc lý do chưa có HĐ, thời gian) + nhật ký.
+- **Đơn đã tạo theo ngày** (chọn ngày): Giờ · Dịch vụ · Mã đơn · Số hợp đồng · Tổng tiền · link báo giá. Cùng dữ liệu với Excel
+  `Don_SOP/output/don-da-tao.xlsx` (mỗi ngày 1 sheet).
+- Chạy bằng các script đã kiểm chứng của tool **Don_SOP** (`../Don_SOP/net-nhanh/*.sh`, cần thư mục Don_SOP cạnh SOP; đổi chỗ: `FAST_TOOL_DIR`).
+  Gói / chu kỳ mặc định của từng dịch vụ: xem `Don_SOP/CLAUDE.md`.
+
 ## Chưa phát hành – tăng tốc tạo đơn
 
 - Đơn Net + HĐ (CLI, KH 0964633310, Giga F1): **99s → 70–80s** trên stag (HCMUP0026V0W/SGABP5775, …V0Z/SGABP5777, …V10/SGABP5781).

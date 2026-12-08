@@ -11,6 +11,7 @@ import { getContext, closeBrowser, isBrowserOpen, browserHeadless, openPortal } 
 import { createOrder, fetchPackages, fetchCustomers, fetchServiceOptions } from './sop/order.js';
 import { CUSTOMER_TYPES, DEFAULT_CUSTOMER_TYPE } from './sop/customer.js';
 import { SERVICES } from './sop/services.js';
+import { FAST_SERVICES, FAST_BLOCKED, fastAvailable, runFast, fastOrders, FAST_DIR } from './fast/fast.js';
 
 const PORT = config.uiPort;
 const HOST = '127.0.0.1';
@@ -19,6 +20,10 @@ const PAGE = path.join(ROOT_DIR, 'public', 'index.html');
 // Chỉ 1 lượt chạy tại một thời điểm (cùng 1 cửa sổ trình duyệt). kind: order | packages | customers | service-options
 let job = null;
 let jobSeq = 0;
+
+// Lượt "Tạo nhanh (API)": độc lập với lượt bấm portal (không dùng trình duyệt)
+let fastJob = null;
+let fastSeq = 0;
 
 const busy = () => Object.assign(new Error('Đang có lượt chạy khác, chờ xong rồi chạy tiếp'), { status: 409 });
 
@@ -162,6 +167,24 @@ const routes = {
     saveServiceOptions(r.id, r.options, r.form);
     return r;
   }),
+
+  // ---- Tạo nhanh (API, script của Don_SOP) ----
+  'GET /api/fast/services': async () => ({ available: fastAvailable(), dir: FAST_DIR, services: FAST_SERVICES.map(({ id, label, note, group }) => ({ id, label, note, group })), blocked: FAST_BLOCKED }),
+  'POST /api/fast/run': async ({ body }) => {
+    if (fastJob?.running) throw Object.assign(new Error('Đang tạo nhanh lượt khác, chờ xong rồi chạy tiếp'), { status: 409 });
+    const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 30) : [];
+    const known = ids.filter((id) => FAST_SERVICES.some((x) => x.id === id));
+    if (!known.length) throw Object.assign(new Error('Chưa chọn dịch vụ nào'), { status: 400 });
+    const cur = { id: ++fastSeq, ids: known, running: true, logs: [], results: [], error: null, startedAt: Date.now() };
+    fastJob = cur;
+    const onLog = (msg) => { cur.logs.push({ at: Date.now(), msg }); if (cur.logs.length > 2000) cur.logs.shift(); };
+    runFast(known, onLog, (i, r) => { cur.results[i] = r; })
+      .catch((err) => { cur.error = err.message; log.error(err.message); })
+      .finally(() => { cur.running = false; cur.finishedAt = Date.now(); });
+    return { id: cur.id };
+  },
+  'GET /api/fast/job': async () => fastJob && { ...fastJob, elapsedMs: (fastJob.finishedAt || Date.now()) - fastJob.startedAt },
+  'GET /api/fast/orders': async ({ query }) => fastOrders(query.get('day') || ''),
 
   'GET /api/job': async () => job && { ...job, elapsedMs: (job.finishedAt || Date.now()) - job.startedAt },
 

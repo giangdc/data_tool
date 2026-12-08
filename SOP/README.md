@@ -1,9 +1,13 @@
 # SOP Order Tool – Tạo đơn + hợp đồng trên Portal SOP
 
-**v0.4.0** · lịch sử nâng cấp: [CHANGELOG.md](CHANGELOG.md)
+**v0.6.0** · lịch sử nâng cấp: [CHANGELOG.md](CHANGELOG.md)
 
 Tạo nhanh **đơn + hợp đồng** (Internet và các dịch vụ khác) trên **Portal SOP stag** (https://portal-sop-stg.fpt.vn) cho khách hàng có sẵn,
 thay cho việc bấm tay ~20 bước. Chọn dịch vụ trên **menu ở header**: Internet · Truyền hình · Camera · Tốc độ & Wi-Fi · Dịch vụ khác.
+
+> **⚡ Tạo nhanh (API)** (v0.6.0, khung đầu trang): tick dịch vụ → **Tạo đơn** → mỗi dịch vụ 1 đơn + HĐ trong ~8–25s, không mở trình duyệt.
+> Bên phải là danh sách **đơn đã tạo theo ngày** (cũng ghi vào Excel `../Don_SOP/output/don-da-tao.xlsx`, mỗi ngày 1 sheet).
+> Gọi script của tool Don_SOP (`../Don_SOP/net-nhanh/*.sh`, dùng tài khoản trong `Don_SOP/.env`) với gói mặc định; muốn chọn gói / form chi tiết thì dùng phần bấm portal bên dưới.
 
 Luồng Internet:
 

@@ -123,6 +123,25 @@
     header { padding: 10px 16px; }
     .bar { margin-left: 0; }
   }
+  /* ---- Tạo nhanh (API) ---- */
+  .fast { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(0, 1.6fr); gap: 16px; align-items: start; }
+  @media (max-width: 1000px) { .fast { grid-template-columns: 1fr; } }
+  .fast-groups { display: flex; flex-direction: column; gap: 10px; }
+  .fast-group b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .03em; }
+  .fast-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  .fast-item:hover { background: var(--row-hover); }
+  .fast-item .sub { color: var(--muted); font-size: 12px; }
+  .fast-blocked { font-size: 12px; color: var(--muted); margin: 8px 0 0; padding-left: 18px; }
+  .fast-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .fast h3 { font-size: 13px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .fast h3 .sub { font-weight: 400; color: var(--muted); font-size: 12px; }
+  .fast td.ok { color: var(--ok); font-weight: 600; }
+  .fast td.wait { color: var(--muted); }
+  .fast .err { color: var(--err); }
+  .fast td.note { white-space: normal; min-width: 220px; }
+  .fast details { margin-top: 8px; font-size: 12px; }
+  .fast details pre { max-height: 220px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; margin: 6px 0 0; white-space: pre-wrap; }
+  .fast .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 </style>
 </head>
 <body>
@@ -145,6 +164,41 @@
 <nav class="menu" id="menu" aria-label="Dịch vụ"></nav>
 
 <main>
+    <section class="card" id="fastCard">
+      <h2>⚡ Tạo nhanh (API) <span class="sub">Tick dịch vụ → Tạo đơn · gọi thẳng API, ~10–25s/đơn, tạo lần lượt · mỗi dịch vụ 1 đơn (đơn + HĐ)</span></h2>
+      <div class="fast">
+        <div>
+          <div class="fast-groups" id="fastList"><span class="hint">Đang tải…</span></div>
+          <ul class="fast-blocked" id="fastBlocked"></ul>
+          <div class="fast-actions">
+            <button type="button" id="fastRun">Tạo đơn</button>
+            <button type="button" class="ghost" id="fastAll">Chọn tất cả</button>
+            <button type="button" class="ghost" id="fastNone">Bỏ chọn</button>
+            <span class="hint" id="fastElapsed"></span>
+          </div>
+        </div>
+        <div class="right">
+          <div>
+            <h3>Lượt đang chạy <span class="sub" id="fastRunInfo">Chưa chạy</span></h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>#</th><th>Dịch vụ</th><th>Mã đơn</th><th>Số HĐ</th><th>Ghi chú</th></tr></thead>
+              <tbody id="fastRows"><tr><td colspan="5" class="empty">Chưa chạy</td></tr></tbody>
+            </table></div>
+            <details><summary>Nhật ký</summary><pre id="fastLog"></pre></details>
+          </div>
+          <div>
+            <h3>Đơn đã tạo theo ngày
+              <select id="fastDay" aria-label="Ngày"></select>
+              <button type="button" class="ghost" id="fastReload">↻</button>
+              <span class="sub" id="fastExcel"></span></h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Giờ</th><th>Dịch vụ</th><th>Mã đơn</th><th>Số hợp đồng</th><th>Tổng tiền</th><th>Báo giá</th></tr></thead>
+              <tbody id="fastOrders"><tr><td colspan="6" class="empty">Chưa có</td></tr></tbody>
+            </table></div>
+          </div>
+        </div>
+      </div>
+    </section>
     <section class="card">
       <h2><span id="formTitle">Tạo đơn Internet</span> <span class="sub">KH có sẵn trong "Khách hàng của tôi"</span></h2>
       <form class="run blocks" id="runForm">
@@ -945,6 +999,80 @@ document.addEventListener('click', async (e) => {
   }
   initDone = true;
   autoReadForm();
+})();
+</script>
+<script>
+// ---- Tạo nhanh (API): script Don_SOP/net-nhanh ----
+(() => {
+  const KEY = 'fastPicked';
+  let services = [], timer = null;
+  const picked = () => [...document.querySelectorAll('#fastList input:checked')].map((x) => x.value);
+  const vnd = (n) => (n || n === 0) ? Number(n).toLocaleString('vi-VN') + 'đ' : '';
+  const syncBtn = () => { const n = picked().length; $('fastRun').textContent = n ? `Tạo đơn (${n})` : 'Tạo đơn'; $('fastRun').disabled = !n || !!timer; };
+
+  async function loadServices() {
+    const d = await api('GET', '/api/fast/services');
+    services = d.services;
+    if (!d.available) { $('fastList').innerHTML = `<span class="status err">Không thấy tool tạo nhanh ở ${esc(d.dir)} (cần thư mục Don_SOP cạnh SOP)</span>`; return; }
+    const saved = new Set(JSON.parse(store.get(KEY) || '[]'));
+    const groups = [...new Set(services.map((x) => x.group))];
+    $('fastList').innerHTML = groups.map((g) => `<div class="fast-group"><b>${esc(g)}</b>${services.filter((x) => x.group === g).map((x) =>
+      `<label class="fast-item"><input type="checkbox" value="${esc(x.id)}" ${saved.has(x.id) ? 'checked' : ''}> ${esc(x.label)} <span class="sub">${esc(x.note)}</span></label>`).join('')}</div>`).join('');
+    $('fastBlocked').innerHTML = d.blocked.map((x) => `<li>${esc(x.label)}: ${esc(x.why)}</li>`).join('');
+    $('fastList').addEventListener('change', () => { store.set(KEY, JSON.stringify(picked())); syncBtn(); });
+    syncBtn();
+  }
+
+  function renderJob(j) {
+    if (!j) return;
+    const names = j.ids.map((id) => services.find((x) => x.id === id)?.label || id);
+    $('fastRows').innerHTML = names.map((n, i) => {
+      const r = j.results[i];
+      const state = r ? '' : (j.running && i === j.results.length ? '⏳ Đang tạo…' : (j.running ? 'Chờ' : '–'));
+      if (!r) return `<tr><td>${i + 1}</td><td>${esc(n)}</td><td class="wait" colspan="3">${state}</td></tr>`;
+      const note = r.error ? `<span class="err">${esc(r.error)}</span>` : (r.contractError ? `Chưa có HĐ: ${esc(r.contractError)}` : '') ;
+      return `<tr><td>${i + 1}</td><td>${esc(n)}</td><td class="${r.orderCode ? 'ok' : ''}">${esc(r.orderCode || '✖')}</td><td>${esc(r.contractCode || '')}</td><td class="note">${note}${r.seconds ? ` <span class="hint">· ${r.seconds}s</span>` : ''}</td></tr>`;
+    }).join('');
+    const ok = j.results.filter((r) => r?.orderCode).length;
+    $('fastRunInfo').textContent = `${j.running ? 'Đang chạy' : 'Xong'} · ${ok}/${j.ids.length} đơn · ${Math.round(j.elapsedMs / 1000)}s${j.error ? ' · ' + j.error : ''}`;
+    $('fastLog').textContent = j.logs.map((l) => l.msg).join('\n');
+  }
+
+  async function poll() {
+    const j = await api('GET', '/api/fast/job').catch(() => null);
+    renderJob(j);
+    if (j && !j.running) { clearInterval(timer); timer = null; syncBtn(); loadOrders(); }
+    else if (j?.results?.length) loadOrders($('fastDay').value);
+  }
+
+  async function loadOrders(day) {
+    const d = await api('GET', '/api/fast/orders' + (day ? '?day=' + encodeURIComponent(day) : '')).catch((e) => ({ error: e.message }));
+    if (d.error) { $('fastOrders').innerHTML = `<tr><td colspan="6" class="empty">${esc(d.error)}</td></tr>`; return; }
+    const days = d.days.includes(d.day) ? d.days : [d.day, ...d.days];
+    $('fastDay').innerHTML = days.map((x) => `<option ${x === d.day ? 'selected' : ''}>${esc(x)}</option>`).join('');
+    $('fastExcel').textContent = `${d.orders.length} đơn · Excel: ${d.excel}`;
+    $('fastOrders').innerHTML = d.orders.length ? d.orders.map((o) => `<tr><td>${esc(o.time)}</td><td>${esc(o.service)}</td><td>${esc(o.orderCode)}</td><td>${esc(o.contractCode)}</td><td>${esc(vnd(o.totalVAT))}</td><td>${o.quotationUrl ? `<a href="${esc(o.quotationUrl)}" target="_blank" rel="noopener">Mở ↗</a>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="6" class="empty">Ngày này chưa có đơn</td></tr>';
+  }
+
+  $('fastRun').addEventListener('click', async () => {
+    const ids = picked();
+    if (!ids.length) return;
+    try {
+      await api('POST', '/api/fast/run', { ids });
+      timer = setInterval(poll, 1500); syncBtn(); poll();
+    } catch (e) { $('fastRunInfo').textContent = '✖ ' + e.message; }
+  });
+  $('fastAll').addEventListener('click', () => { document.querySelectorAll('#fastList input').forEach((x) => { x.checked = true; }); store.set(KEY, JSON.stringify(picked())); syncBtn(); });
+  $('fastNone').addEventListener('click', () => { document.querySelectorAll('#fastList input').forEach((x) => { x.checked = false; }); store.set(KEY, '[]'); syncBtn(); });
+  $('fastDay').addEventListener('change', () => loadOrders($('fastDay').value));
+  $('fastReload').addEventListener('click', () => loadOrders($('fastDay').value));
+
+  loadServices().then(async () => {
+    loadOrders();
+    const j = await api('GET', '/api/fast/job').catch(() => null);
+    if (j) { renderJob(j); if (j.running) timer = setInterval(poll, 1500); syncBtn(); }
+  }).catch((e) => { $('fastList').innerHTML = `<span class="status err">${esc(e.message)}</span>`; });
 })();
 </script>
 </body>
