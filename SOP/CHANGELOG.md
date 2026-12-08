@@ -1,5 +1,17 @@
 # Changelog – SOP Order Tool
 
+## v0.7.0 – 2026-12-08
+
+**Gộp nhiều dịch vụ vào 1 đơn** (khung ⚡ Tạo nhanh):
+- Ô **Gộp vào 1 đơn**: mọi dịch vụ đã tick thành 1 đơn (gói mặc định của từng dịch vụ), chạy `Don_SOP/net-nhanh/combo.sh`.
+  Dịch vụ nền: Internet + Ultra Fast > Internet > VioEdu > dịch vụ API đầu tiên; có Ultra Fast thì bỏ Internet thường (trùng).
+- Dịch vụ không gộp được bị khóa và ghi lý do: FPT Play (box S550 không có chính sách khi kèm Internet), Play Stand Alone
+  (tài khoản Play = SĐT KH), Smart Home (tool chưa gộp được). Dòng gói hiện gói dùng trong đơn gộp.
+- Nút **Tick tối đa**: tick 8 dịch vụ gộp được (đã tạo thật HCMXK0026Z34 trên stag, ~60s/đơn).
+- Trước khi tạo, script kiểm tra `order/validate`; lỗi thì thử từng dịch vụ và báo **dịch vụ gây lỗi** để bỏ tick.
+- Bảng đơn + Excel ghi cột Dịch vụ là `Gộp: Internet + FPT Camera + …`.
+- Chưa có số HĐ cho đơn gộp: `contract/validate` báo "Đã xảy ra lỗi trong quá trình tạo hợp đồng" (chưa rõ do gộp hay do tài khoản đang bị chặn HĐ).
+
 ## v0.6.0 – 2026-12-08
 
 **⚡ Tạo nhanh (API)** – khung mới ở đầu trang, không mở trình duyệt:

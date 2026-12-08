@@ -238,3 +238,11 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
   - Portal (`main.dart.js`) không có API riêng cho HyperFast (không có đường `hyper…`); HyperFast không nằm trong `net/extra` của gói net nào, không có trong `package-view/list` (chỉ có combo FPT Play).
   - `Tool/SOP` (bấm UI): bấm ô HyperFast không mở form.
 - Kết luận: STG chưa cấu hình gói HyperFast. Cần bên cấu hình thêm loại dịch vụ con / gói cho ServiceId 21 rồi mới dựng khuôn (có thể theo kiểu `group-code` như Ultra Fast Stand Alone).
+
+## 15. Đơn gộp nhiều dịch vụ — khảo sát 08/12/2026
+- `net-nhanh/combo.sh check|dry|create "<nhóm nền>" "kèm1,kèm2,..."` (tên nhóm = khóa `config/service-templates.json`). Dùng `createServiceQuote({ withServices })`: mỗi nhóm kèm lấy gói + thiết bị **mặc định** của khuôn.
+- Nhóm nền phải dựng từ API (`gen`): `Internet (API)` (Internet thuần, mới thêm), `Ultra Fast`, `VioEdu Stand Alone`, `FPT Camera Only`, `VIP 247`, `FSafe Go`, `Tổng đài Oncall`. Nhóm kèm dựng từ API thì bỏ khối `with` của nó (VioEdu kèm không thêm Internet, VIP 247 kèm không thêm Camera).
+- `create` chạy `order/validate` trước; lỗi thì thử từng nhóm kèm và in "Dịch vụ gây lỗi".
+- Đã tạo thật: HCMXK0026Z30 (Ultra Fast + 8 nhóm, có FPro, 10.7s) và HCMXK0026Z34 (qua tool SOP, 8 dịch vụ tick). Bản ghi có `with: [...]`; Excel ghi `Gộp: ...`.
+- Không gộp được: FPT Play kèm box ("Không tìm thấy chính sách giá cho FPT Play Box S550" khi kèm Internet), FPT Play Stand Alone (tài khoản Play = SĐT KH, số SMS đã gắn HĐ khác), FPT Smart Home (nhóm thiết bị lẻ `gen` không `pkgs`, `withServices` chưa hỗ trợ).
+- HĐ đơn gộp: `contract/validate` "Đã xảy ra lỗi trong quá trình tạo hợp đồng…" (khác lỗi tồn phiếu); kiểm tra lại khi tài khoản hết bị chặn HĐ.

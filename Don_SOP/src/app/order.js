@@ -824,7 +824,7 @@ export async function createServiceQuote(opts = {}) {
   const rec = {
     orderId: up.OrderId, orderCode: up.OrderCode, totalVAT: val.OrderInfo?.TotalVAT,
     quotationCode: quote?.QuotationCode, quotationUrl: quote?.URL, status: quote?.StatusDescription,
-    service: opts.service, phone, name: val.CustomerInfo.FullName, package: `${opts.service}: ${items.join(' · ')}`, source: 'desktop',
+    service: opts.service, ...(opts.withServices?.length ? { with: opts.withServices } : {}), phone, name: val.CustomerInfo.FullName, package: `${opts.service}: ${items.join(' · ')}`, source: 'desktop',
     createdAt: new Date().toISOString(),
   };
   save(rec);

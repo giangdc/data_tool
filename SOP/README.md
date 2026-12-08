@@ -6,6 +6,7 @@ Tạo nhanh **đơn + hợp đồng** (Internet và các dịch vụ khác) trê
 thay cho việc bấm tay ~20 bước. Chọn dịch vụ trên **menu ở header**: Internet · Truyền hình · Camera · Tốc độ & Wi-Fi · Dịch vụ khác.
 
 > **⚡ Tạo nhanh (API)** (v0.6.0, khung đầu trang): tick dịch vụ → **Tạo đơn** → mỗi dịch vụ 1 đơn + HĐ trong ~8–25s, không mở trình duyệt.
+> Tick **Gộp vào 1 đơn** (v0.7.0) để gộp mọi dịch vụ đã tick vào 1 đơn; **Tick tối đa** chọn sẵn 8 dịch vụ gộp được.
 > Bên phải là danh sách **đơn đã tạo theo ngày** (cũng ghi vào Excel `../Don_SOP/output/don-da-tao.xlsx`, mỗi ngày 1 sheet).
 > Gọi script của tool Don_SOP (`../Don_SOP/net-nhanh/*.sh`, dùng tài khoản trong `Don_SOP/.env`) với gói mặc định; muốn chọn gói / form chi tiết thì dùng phần bấm portal bên dưới.
 

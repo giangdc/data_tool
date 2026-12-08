@@ -135,6 +135,12 @@
   .fast-item span.t { display: flex; flex-direction: column; gap: 1px; }
   .fast-item .sub { color: var(--muted); font-size: 12px; }
   .fast-groups { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 16px !important; }
+  .fast-combo { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: 6px; font-weight: 600; font-size: 13px; cursor: pointer; }
+  .fast-combo input { width: auto !important; margin: 0; }
+  .fast-item.off { opacity: .45; cursor: not-allowed; }
+  .fast-item .why { color: var(--err); font-size: 12px; }
+  #fastMax { display: none; }
+  #fastCard.combo-on #fastMax { display: inline-block; }
   .fast-blocked { font-size: 12px; color: var(--muted); margin: 8px 0 0; padding-left: 18px; }
   .fast-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   .fast h3 { font-size: 13px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -180,13 +186,15 @@
 
 <main>
     <section class="card" id="fastCard">
-      <h2>⚡ Tạo nhanh (API) <span class="sub">Tick dịch vụ → Tạo đơn · gọi thẳng API, ~10–25s/đơn, tạo lần lượt · mỗi dịch vụ 1 đơn (đơn + HĐ)</span></h2>
+      <h2>⚡ Tạo nhanh (API) <span class="sub">Tick dịch vụ → Tạo đơn · gọi thẳng API, ~10–25s/đơn · mỗi dịch vụ 1 đơn, hoặc tick “Gộp vào 1 đơn” để gộp tất cả vào 1 đơn</span></h2>
       <div class="fast">
         <div>
           <div class="fast-groups" id="fastList"><span class="hint">Đang tải…</span></div>
           <ul class="fast-blocked" id="fastBlocked"></ul>
           <div class="fast-actions">
+            <label class="fast-combo" title="Gộp mọi dịch vụ đã tick vào 1 đơn (gói mặc định của từng dịch vụ). Dịch vụ không gộp được sẽ bị khóa."><input type="checkbox" id="fastCombo"> Gộp vào 1 đơn</label>
             <button type="button" id="fastRun">Tạo đơn</button>
+            <button type="button" class="ghost" id="fastMax" title="Tick mọi dịch vụ gộp được (đã tạo thật 9 dịch vụ/1 đơn trên stag)">Tick tối đa</button>
             <button type="button" class="ghost" id="fastAll">Chọn tất cả</button>
             <button type="button" class="ghost" id="fastNone">Bỏ chọn</button>
             <span class="hint" id="fastElapsed"></span>
@@ -1036,9 +1044,26 @@ document.addEventListener('click', async (e) => {
 (() => {
   const KEY = 'fastPicked';
   let services = [], timer = null;
-  const picked = () => [...document.querySelectorAll('#fastList input:checked')].map((x) => x.value);
+  const picked = () => [...document.querySelectorAll('#fastList input:checked:not(:disabled)')].map((x) => x.value);
+  const comboOn = () => $('fastCombo').checked;
+  // Bật gộp: khóa dịch vụ không gộp được (ghi lý do), hiện gói dùng trong đơn gộp
+  function applyCombo() {
+    const on = comboOn();
+    $('fastCard').classList.toggle('combo-on', on);
+    store.set('fastCombo', on ? '1' : '0');
+    for (const x of services) {
+      const inp = document.querySelector(`#fastList input[value="${x.id}"]`);
+      if (!inp) continue;
+      const off = on && !x.combo;
+      inp.disabled = off;
+      inp.closest('.fast-item').classList.toggle('off', off);
+      const sub = inp.closest('.fast-item').querySelector('.sub');
+      sub.innerHTML = off ? `<span class="why">Không gộp: ${esc(x.comboWhy || '')}</span>` : esc(on && x.comboNote ? x.comboNote : x.note);
+    }
+    syncBtn();
+  }
   const vnd = (n) => (n || n === 0) ? Number(n).toLocaleString('vi-VN') + 'đ' : '';
-  const syncBtn = () => { const n = picked().length; $('fastRun').textContent = n ? `Tạo đơn (${n})` : 'Tạo đơn'; $('fastRun').disabled = !n || !!timer; };
+  const syncBtn = () => { const n = picked().length; $('fastRun').textContent = !n ? 'Tạo đơn' : (comboOn() && n > 1 ? `Tạo 1 đơn gộp (${n} dịch vụ)` : `Tạo đơn (${n})`); $('fastRun').disabled = !n || !!timer; };
 
   async function loadServices() {
     const d = await api('GET', '/api/fast/services');
@@ -1049,13 +1074,14 @@ document.addEventListener('click', async (e) => {
     $('fastList').innerHTML = groups.map((g) => `<div class="fast-group"><b>${esc(g)}</b>${services.filter((x) => x.group === g).map((x) =>
       `<label class="fast-item"><input type="checkbox" value="${esc(x.id)}" ${saved.has(x.id) ? 'checked' : ''}><span class="t">${esc(x.label)}<span class="sub">${esc(x.note)}</span></span></label>`).join('')}</div>`).join('');
     $('fastBlocked').innerHTML = d.blocked.map((x) => `<li>${esc(x.label)}: ${esc(x.why)}</li>`).join('');
-    $('fastList').addEventListener('change', () => { store.set(KEY, JSON.stringify(picked())); syncBtn(); });
-    syncBtn();
+    $('fastList').addEventListener('change', () => { store.set(KEY, JSON.stringify([...document.querySelectorAll('#fastList input:checked')].map((x) => x.value))); syncBtn(); });
+    $('fastCombo').checked = store.get('fastCombo') === '1';
+    applyCombo();
   }
 
   function renderJob(j) {
     if (!j) return;
-    const names = j.ids.map((id) => services.find((x) => x.id === id)?.label || id);
+    const names = j.combo ? [j.results[0]?.service || `Đơn gộp: ${j.ids.map((id) => services.find((x) => x.id === id)?.label || id).join(' + ')}`] : j.ids.map((id) => services.find((x) => x.id === id)?.label || id);
     $('fastRows').innerHTML = names.map((n, i) => {
       const r = j.results[i];
       const state = r ? '' : (j.running && i === j.results.length ? '⏳ Đang tạo…' : (j.running ? 'Chờ' : '–'));
@@ -1064,7 +1090,7 @@ document.addEventListener('click', async (e) => {
       return `<tr><td>${i + 1}</td><td>${esc(n)}</td><td class="${r.orderCode ? 'ok' : ''}">${esc(r.orderCode || '✖')}</td><td>${esc(r.contractCode || '')}</td><td class="note">${note}${r.seconds ? ` <span class="hint">· ${r.seconds}s</span>` : ''}</td></tr>`;
     }).join('');
     const ok = j.results.filter((r) => r?.orderCode).length;
-    $('fastRunInfo').textContent = `${j.running ? 'Đang chạy' : 'Xong'} · ${ok}/${j.ids.length} đơn · ${Math.round(j.elapsedMs / 1000)}s${j.error ? ' · ' + j.error : ''}`;
+    $('fastRunInfo').textContent = `${j.running ? 'Đang chạy' : 'Xong'} · ${ok}/${names.length} đơn${j.combo ? ` gộp ${j.ids.length} dịch vụ` : ''} · ${Math.round(j.elapsedMs / 1000)}s${j.error ? ' · ' + j.error : ''}`;
     $('fastLog').textContent = j.logs.map((l) => l.msg).join('\n');
   }
 
@@ -1089,11 +1115,14 @@ document.addEventListener('click', async (e) => {
     const ids = picked();
     if (!ids.length) return;
     try {
-      await api('POST', '/api/fast/run', { ids });
+      await api('POST', '/api/fast/run', { ids, combo: comboOn() });
       timer = setInterval(poll, 1500); syncBtn(); poll();
     } catch (e) { $('fastRunInfo').textContent = '✖ ' + e.message; }
   });
   $('fastAll').addEventListener('click', () => { document.querySelectorAll('#fastList input').forEach((x) => { x.checked = true; }); store.set(KEY, JSON.stringify(picked())); syncBtn(); });
+  $('fastCombo').addEventListener('change', applyCombo);
+  // Tick tối đa: mọi dịch vụ gộp được; có Internet + Ultra Fast thì bỏ Internet thường (trùng)
+  $('fastMax').addEventListener('click', () => { document.querySelectorAll('#fastList input').forEach((x) => { const sv = services.find((y) => y.id === x.value); x.checked = !!sv?.combo && x.value !== 'net'; }); store.set(KEY, JSON.stringify(picked())); syncBtn(); });
   $('fastNone').addEventListener('click', () => { document.querySelectorAll('#fastList input').forEach((x) => { x.checked = false; }); store.set(KEY, '[]'); syncBtn(); });
   $('fastDay').addEventListener('change', () => loadOrders($('fastDay').value));
   $('fastReload').addEventListener('click', () => loadOrders($('fastDay').value));

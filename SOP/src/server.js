@@ -11,7 +11,7 @@ import { getContext, closeBrowser, isBrowserOpen, browserHeadless, openPortal } 
 import { createOrder, fetchPackages, fetchCustomers, fetchServiceOptions } from './sop/order.js';
 import { CUSTOMER_TYPES, DEFAULT_CUSTOMER_TYPE } from './sop/customer.js';
 import { SERVICES } from './sop/services.js';
-import { FAST_SERVICES, FAST_BLOCKED, fastAvailable, runFast, fastOrders, FAST_DIR } from './fast/fast.js';
+import { FAST_SERVICES, FAST_BLOCKED, fastAvailable, runFast, fastOrders, comboPlan, FAST_DIR } from './fast/fast.js';
 
 const PORT = config.uiPort;
 const HOST = '127.0.0.1';
@@ -169,16 +169,18 @@ const routes = {
   }),
 
   // ---- Tạo nhanh (API, script của Don_SOP) ----
-  'GET /api/fast/services': async () => ({ available: fastAvailable(), dir: FAST_DIR, services: FAST_SERVICES.map(({ id, label, note, group }) => ({ id, label, note, group })), blocked: FAST_BLOCKED }),
+  'GET /api/fast/services': async () => ({ available: fastAvailable(), dir: FAST_DIR, services: FAST_SERVICES.map(({ id, label, note, group, combo, comboNote, comboWhy }) => ({ id, label, note, group, combo: !!combo, comboNote, comboWhy })), blocked: FAST_BLOCKED }),
   'POST /api/fast/run': async ({ body }) => {
     if (fastJob?.running) throw Object.assign(new Error('Đang tạo nhanh lượt khác, chờ xong rồi chạy tiếp'), { status: 409 });
     const ids = Array.isArray(body.ids) ? body.ids.map(String).slice(0, 30) : [];
     const known = ids.filter((id) => FAST_SERVICES.some((x) => x.id === id));
     if (!known.length) throw Object.assign(new Error('Chưa chọn dịch vụ nào'), { status: 400 });
-    const cur = { id: ++fastSeq, ids: known, running: true, logs: [], results: [], error: null, startedAt: Date.now() };
+    const combo = !!body.combo && known.length > 1;
+    if (combo) comboPlan(known.map((id) => FAST_SERVICES.find((x) => x.id === id))); // báo lỗi ngay nếu có dịch vụ không gộp được
+    const cur = { id: ++fastSeq, ids: known, combo, running: true, logs: [], results: [], error: null, startedAt: Date.now() };
     fastJob = cur;
     const onLog = (msg) => { cur.logs.push({ at: Date.now(), msg }); if (cur.logs.length > 2000) cur.logs.shift(); };
-    runFast(known, onLog, (i, r) => { cur.results[i] = r; })
+    runFast(known, onLog, (i, r) => { cur.results[i] = r; }, { combo })
       .catch((err) => { cur.error = err.message; log.error(err.message); })
       .finally(() => { cur.running = false; cur.finishedAt = Date.now(); });
     return { id: cur.id };

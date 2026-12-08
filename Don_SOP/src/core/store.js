@@ -10,8 +10,12 @@ const esc = (v) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.
 // Excel thống kê theo ngày (output/don-da-tao.xlsx; DON_EXCEL=... để đổi chỗ): sheet "8-12" = đơn tạo ngày 8/12,
 // cột Dịch vụ | Mã đơn | Số hợp đồng. Ghi lỗi (vd file đang mở khóa) chỉ cảnh báo, không làm hỏng lệnh tạo đơn.
 export const EXCEL = process.env.DON_EXCEL || new URL('don-da-tao.xlsx', DIR).pathname;
-const SVC_LABEL = { 'Ultra Fast': 'Internet + Ultra Fast', 'VioEdu Stand Alone': 'VioEdu (+ Internet Sky)', 'VIP 247': 'VIP 247 (+ FPT Camera)', 'Sản phẩm khác': 'Sản phẩm khác (Tivi)', 'FPT Camera': 'FPT Camera (Combo)' };
-export const svcName = (r) => { const s = r.service || (String(r.package || '').includes(':') ? r.package.split(':')[0] : r.source === 'desktop' ? '' : 'Internet'); return (SVC_LABEL[s] || s) + (/^FPT Play/.test(s) ? (/Box|FPT TV/i.test(r.package || '') ? ' (kèm box)' : ' (không box)') : ''); };
+const SVC_LABEL = { 'Ultra Fast': 'Internet + Ultra Fast', 'Internet (API)': 'Internet', 'VioEdu Stand Alone': 'VioEdu (+ Internet Sky)', 'VIP 247': 'VIP 247 (+ FPT Camera)', 'Sản phẩm khác': 'Sản phẩm khác (Tivi)', 'FPT Camera': 'FPT Camera (Combo)' };
+// Đơn gộp nhiều dịch vụ (net-nhanh/combo.sh): "Gộp: Internet + FPT Camera + ..."
+const COMBO_LABEL = { 'Ultra Fast': 'Internet + Ultra Fast', 'Internet (API)': 'Internet', 'VioEdu Stand Alone': 'VioEdu', 'FPT Camera': 'FPT Camera (Combo)' };
+export const svcName = (r) => {
+  if (r.with?.length) return 'Gộp: ' + [r.service, ...r.with].map((x) => COMBO_LABEL[x] || x).join(' + ');
+  const s = r.service || (String(r.package || '').includes(':') ? r.package.split(':')[0] : r.source === 'desktop' ? '' : 'Internet'); return (SVC_LABEL[s] || s) + (/^FPT Play/.test(s) ? (/Box|FPT TV/i.test(r.package || '') ? ' (kèm box)' : ' (không box)') : ''); };
 export const dayOf = (iso) => { const d = iso ? new Date(iso) : new Date(); return `${d.getDate()}-${d.getMonth() + 1}`; };
 export function excelLog(r) {
   if (!r?.orderCode) return;
