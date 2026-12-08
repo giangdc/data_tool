@@ -158,3 +158,18 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 - Tại địa chỉ khuôn chỉ có **2 thiết bị**, đều có chính sách "giang test smarthome - 01/12": **CTCU 1 chu nhat trang BLE SNBR011** 2.500.000đ · **Den LED downlight 90/7W BLE LDBR012** 2.000.000đ.
 - Sửa `createServiceQuote`: nhóm gen dạng thiết bị lẻ (Smart Home) lấy thiết bị thêm (`extraItems`) từ danh sách thiết bị (trước tìm nhầm trong biến thể của thiết bị đầu); `genProdLine` mang `Qty`, `opts.qty` áp cho thiết bị đầu. Báo giá nhân đúng SL.
 - Đơn đã tạo 08/12: **HCMXK0026Z10** (SNBR011 ×1 · 2.500.000đ), **HCMXK0026Z11** (SNBR011 ×2 + LDBR012 ×1 · 7.000.000đ). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+## 10. "Tạo đơn Ultra Fast" — khảo sát 08/12/2026
+
+**SOP Desktop: KHÔNG bán được bằng tài khoản sale hiện tại.**
+- Chỉ có nhóm **Ultra Fast Stand Alone** (ServiceId 10, SubServiceType 34 "Basic Ultra Fast Stand Alone", khuôn `gen` group-code). Nhóm "Ultra Fast" thường: không có trong danh sách quyền bán, `Tool/SOP` cũng ghi "stag thiếu chính sách".
+- Báo giá có chính sách (đều tên "ULtra Fast - DKOL - update 19/10 - …"): 1T 39.900 · 3T 100.000 · 6T 239.400 · 12T 480.000 · 13T (12T+1) 500.000 · 13T (13T+0) 518.700đ; 1T trả sau không có chính sách.
+- order/validate: **"Bạn không được phép bán dịch vụ Ultra Fast Stand Alone trên đơn hàng này."** — cả khi gộp Internet (Sky 6T) cùng đơn. `order-info/get-permission-services` của tài khoản không có ServiceId 10 (giống Camera B2B). `.env` chỉ có 1 tài khoản sale → cần tài khoản có quyền thì mới thử tiếp (gộp Internet: Giga/Meta tại địa chỉ khuôn gen kẹt "Không tìm thấy chính sách giá cho ONT 1 port 1G").
+
+**Kênh FPT.vn (DKOL) — bán được** bằng tool `../Tao_don_fptvn` (Ultra Fast SA = dịch vụ bổ sung SKU **1907** của gói Internet, 39.900đ):
+```bash
+cd /home/giangdc2/AI_2/Tool/Tao_don_fptvn
+node src/cli.js methods https://staging.fpt.vn/internet/goi-giga            # xem --offer / --extras (1907 Ultra Fast SA, 4204 TV 32")
+node src/cli.js create  https://staging.fpt.vn/internet/goi-giga --extras 1907 --pm COD   # SĐT mặc định của tool = SĐT nhận SMS
+```
+- Đơn đã tạo 08/12: **0000OWTWE5EO** (FPT.vn id 4383) · Giga trả sau 1 tháng + Gói Ultra Fast SA · COD · 338.900đ · "Đã tạo đơn · Thanh toán tại nhà".
