@@ -7,7 +7,7 @@ chmod +x "$APP_DIR/scripts/launch-ui.sh"
 ENTRY="[Desktop Entry]
 Type=Application
 Name=SOP Order Tool
-Comment=Tạo đơn Internet + hợp đồng trên Portal SOP
+Comment=Tạo đơn + hợp đồng SOP: Tạo nhanh (API) và bấm Portal SOP
 Exec=\"$APP_DIR/scripts/launch-ui.sh\" start
 Icon=$APP_DIR/assets/icon.svg
 Terminal=false
