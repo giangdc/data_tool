@@ -2353,5 +2353,30 @@
    "prepaid": "Gói 1T (1T+0)",
    "device": "Bo SIM KIT"
   }
+ },
+ "Ultra Fast": {
+  "source": "Dựng thẳng từ API Sale Platform (2026-12-08): Internet (net/packages) + dịch vụ thêm Extra Net - UltraFast (net/extra, SubServiceId 281)",
+  "phone": "0868650892",
+  "gen": {
+   "id": 1,
+   "name": "Internet",
+   "validate": "order-info/validate-net-service-info",
+   "pkgs": [
+    {
+     "path": "net/packages"
+    },
+    {
+     "path": "net/extra",
+     "name": "UltraFast",
+     "applyMain": true
+    }
+   ],
+   "devs": [],
+   "netDevice": true
+  },
+  "default": {
+   "package": "Sky",
+   "prepaid": "Gói 6T (6T+0)"
+  }
  }
 }

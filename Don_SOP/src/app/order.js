@@ -468,11 +468,18 @@ async function genTemplate(ctx, t, sel) {
   const g = t.gen, Services = [], Products = [];
   if (sel.pp) Services.push(genSvcLine(g, sel.pk, sel.pp));
   for (const p of (g.pkgs || []).slice(1)) {
-    const list = (await genList(ctx, p)).map(mapPkg);
+    // applyMain: dịch vụ thêm gắn vào gói chính (vd Internet + UltraFast qua net/extra) -> lấy danh sách + chu kỳ theo gói chính
+    const apply = p.applyMain && sel.pp ? { ApplySubServiceId: sel.pk.id, ApplyPrePaid: sel.pp.prepaid } : null;
+    const list = (await genList(ctx, p, apply || {})).map(mapPkg);
     const pk = list.find((x) => x.name === p.name) || list[0];
-    const pp = pk && (pk.prepaids.find((x) => x.label === p.prepaid) || pk.prepaids[0]);
-    if (pk && pp) Services.push(genSvcLine(g, pk, pp));
+    if (p.name && pk?.name !== p.name) throw new Error(`App báo: Không có "${p.name}" cho ${sel.pk.name}${sel.pp ? ' ' + sel.pp.label : ''}.`);
+    const pp = pk && (pk.prepaids.find((x) => x.label === p.prepaid) || (apply && pk.prepaids.find((x) => x.prepaid === sel.pp.prepaid && x.months === sel.pp.months)) || pk.prepaids[0]);
+    if (apply && pk && !pk.prepaids.some((x) => x.prepaid === sel.pp.prepaid && x.months === sel.pp.months))
+      throw new Error(`App báo: ${pk.name} không có chu kỳ "${sel.pp.label}" (chỉ có: ${pk.prepaids.map((x) => x.label).join(', ')}) — chọn gói ${sel.pk.name} cùng chu kỳ.`);
+    if (pk && pp) Services.push({ ...genSvcLine(g, pk, pp), ...(apply || {}) });
   }
+  // Nhóm chính là Internet (netDevice): như Portal, báo giá KHÔNG gửi thiết bị; buildValidate thêm thiết bị theo chính sách gói (ExtendedProducts)
+  let netDevice = !!g.netDevice;
   if (sel.dv) Products.push(genProdLine(g, sel.dv));
   for (const x of sel.extra || []) Products.push(genProdLine(g, x)); // thêm thiết bị cùng nhóm
   const S = Services.length ? [{ ServiceId: g.id, ServiceName: g.name, ServiceDetail: Services }] : [];
@@ -512,17 +519,13 @@ async function genTemplate(ctx, t, sel) {
       const dv = list.find((x) => x.SubServiceName === d.name && x.StatusName === 'Mới' && x.DeployTypeName === 'TIN/PNC') || list.find((x) => x.SubServiceName === d.name) || list[0];
       if (dv) wp.push(genProdLine(w, dv));
     }
-    // Internet: thiết bị (ONT) không có API danh sách riêng -> lấy dòng thiết bị trong khuôn đơn Internet đã ghi, gắn theo gói vừa chọn.
-    if (w.netDevice && ws[0]) {
-      const src = (tpl().orderValidate.OrderDetails[0].Products || []).find((x) => x.ServiceId === 1)?.ProductDetail?.[0];
-      if (src) wp.push({ ...genShape().prod, ...clone(src), ApplySubServiceId: ws[0].SubServiceId, ApplyPrePaid: ws[0].PrePaid,
-        ProgramId: 0, PromotionId: 0, PsId: 0, PolicyId: 0, PolicyName: '', PsGroup: 0, PriceGroupId: '', Title: [], Total: 0, TotalVAT: 0, Discount: 0, DiscountVAT: 0, ServiceCode: 0, Default: 0 });
-    }
+    // Internet mua kèm: thiết bị (ONT…) thêm ở buildValidate theo chính sách gói Internet (như Portal: báo giá không gửi thiết bị)
+    if (w.netDevice && ws[0]) netDevice = true;
     if (ws.length) PS.push({ ServiceId: w.id, ServiceName: w.name, ServiceDetail: ws });
     if (wp.length) PP.push({ ServiceId: w.id, ServiceName: w.name, ProductDetail: wp });
   }
   return {
-    extKey: g.extKey, extKeys, extProps: Object.keys(withEP).length ? { ...withEP, ...(g.extProps || {}) } : g.extProps,
+    netDevice, extKey: g.extKey, extKeys, extProps: Object.keys(withEP).length ? { ...withEP, ...(g.extProps || {}) } : g.extProps,
     validateService: g.validate ? { path: g.validate, body: { OrderDetails: [{ Address: clone(genShape().addr), Services: [...PS, ...S], Products: [...PP, ...Pr] }], OrderRenewDetails: null } } : null,
     priceQuotation: { ...b, POPCode: null, Services: [...PS, ...S], Products: [...PP, ...Pr], ExtendedInfo: g.extInfo || [] },
   };
@@ -635,6 +638,17 @@ export function buildValidate(t, cust, reqPQ, pr, phone, service, pick) {
   };
   const Services = priceLines(reqPQ.Services, pr.Services, 'ServiceDetail');
   const Products = priceLines(reqPQ.Products, pr.Products, 'ProductDetail').filter((x) => x.ProductDetail.length);
+  if (t.netDevice && !Products.some((x) => x.ServiceId === 1)) { // thiết bị Internet = ExtendedProducts Default=1 của chính sách gói Internet
+    const dev = (netExtProds[1] || []).find((x) => x.Default === 1);
+    const shape = (tpl().orderValidate.OrderDetails[0].Products || []).find((x) => x.ServiceId === 1)?.ProductDetail?.[0];
+    const main = Services.find((x) => x.ServiceId === 1)?.ServiceDetail?.find((x) => (x.ItemType ?? 0) === 0) || Services.find((x) => x.ServiceId === 1)?.ServiceDetail?.[0];
+    if (dev && shape && main) {
+      const x = clone(shape);
+      for (const k of Object.keys(dev)) if ((k in shape || /^Apply/.test(k)) && k !== 'Default') x[k] = clone(dev[k]);
+      x.ApplySubServiceId ??= main.SubServiceId; x.ApplyPrePaid ??= main.PrePaid;
+      Products.push({ ServiceId: 1, ServiceName: 'Internet', ProductDetail: [x] }); total += dev.TotalVAT || 0;
+    }
+  }
   val.OrderDetails = [{ Address: clone(addr), Services, Products }];
   val.OrderInfo.ServiceList = [...new Set([...Services, ...Products].map((x) => x.ServiceId))];
   val.OrderInfo.TotalVAT = val.OrderInfo.TotalVATOriginal = total;

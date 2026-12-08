@@ -36,6 +36,7 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/vioedu.sh` + `vioedu.mjs` | VioEdu Stand Alone (kèm Internet Sky): `list / pricing / check / create [gói] [chu kỳ]`, PTTT mặc định Napas — xem §11 |
 | `net-nhanh/vip247.sh` + `vip247.mjs` | VIP 247 (kèm FPT Camera): `list / pricing / check / create` — xem §12 |
 | `net-nhanh/sim.sh` + `sim.mjs` | SIM data: chưa tạo được (STG thiếu chính sách thiết bị SIM) — xem §13 |
+| `net-nhanh/ultrafast.sh` + `ultrafast.mjs` | Internet + Ultra Fast (dịch vụ thêm của net): `list / pricing / check / create [gói net] [chu kỳ]` — xem §10 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -164,6 +165,22 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 
 ## 10. "Tạo đơn Ultra Fast" — khảo sát 08/12/2026
 
+**SOP Desktop: tạo được dạng Internet + dịch vụ thêm "Extra Net - UltraFast"** (cập nhật 08/12 chiều):
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./ultrafast.sh create                 # Sky 6T + UltraFast 6T · PTTT Napas
+./ultrafast.sh create Giga 6T         # gói net bất kỳ: Sky, Giga, Meta, F-Game, LUX…; chu kỳ 1T trả sau | 3T | 6T
+./ultrafast.sh check [gói] [chu kỳ]   # order/validate, KHÔNG sinh đơn
+```
+- UltraFast = dòng dịch vụ của **Internet** (SubServiceTypeId 28 "Extra Net - UltraFast", SubServiceId 281), danh sách lấy từ `net/extra` (`ApplySubServiceId` = gói net, `ApplyPrePaid`). Cùng danh sách: IP tĩnh (IP Front, 4/8/16/32 IP Route), FSafe, F-Safe cơ bản, Đặt cọc thuê bao.
+- UltraFast chỉ có chu kỳ **1T trả sau / 3T / 6T**; hệ thống bắt cùng số tháng với gói net → gói net 12T/13T không gắn được (tool báo rõ).
+- Khuôn `Ultra Fast` (gen, `id: 1`, validate `validate-net-service-info`): `pkgs[1].applyMain` = lấy dịch vụ thêm theo gói chính; `gen.netDevice` = thêm thiết bị Internet.
+- **Thiết bị Internet (cả VioEdu kèm Sky):** như Portal, báo giá KHÔNG gửi thiết bị; `buildValidate` thêm thiết bị = `ExtendedProducts` Default=1 của chính sách gói net (vd Sky/Meta: Vigor 2910, Giga: Access Point AC1200H). Trước gửi ONT 1 port 1G → Giga/Meta "Không tìm thấy chính sách giá cho ONT 1 port 1G". Đổi cách này làm chính sách mặc định (và tổng tiền) có thể khác lần trước.
+- Có chính sách (08/12): UltraFast 6T 60.000đ ("QC_CS Net Utra - 30/10"). Kiểm tra OK: Sky 6T 1.210.000 · Meta 6T 1.210.000 · Giga 6T 1.260.000 · Giga 3T 369.000 · Giga 1T trả sau 299.000đ.
+- Đơn đã tạo 08/12: **HCMXK0026Z1Q** (Sky 6T + UltraFast, 1.359.000đ, trước khi đổi cách lấy thiết bị), **HCMXK0026Z1S** (Giga 6T + UltraFast, 1.260.000đ); đều có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+Khảo sát sáng 08/12 (nhóm riêng Ultra Fast Stand Alone — vẫn đúng):
+
 **SOP Desktop: KHÔNG bán được bằng tài khoản sale hiện tại.**
 - Chỉ có nhóm **Ultra Fast Stand Alone** (ServiceId 10, SubServiceType 34 "Basic Ultra Fast Stand Alone", khuôn `gen` group-code). Nhóm "Ultra Fast" thường: không có trong danh sách quyền bán, `Tool/SOP` cũng ghi "stag thiếu chính sách".
 - Báo giá có chính sách (đều tên "ULtra Fast - DKOL - update 19/10 - …"): 1T 39.900 · 3T 100.000 · 6T 239.400 · 12T 480.000 · 13T (12T+1) 500.000 · 13T (13T+0) 518.700đ; 1T trả sau không có chính sách.
@@ -209,3 +226,11 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 - Khuôn mới `SIM data` (gen) trong `config/service-templates.json`: `sim/get-data-package` (Gói data F69 / F79 / F89 · 1T/3T/6T/12T), `sim/get-number` (Số thường · 1T), thiết bị `sim/get-kit-package` (The SIM trang / Bo SIM KIT); validate `order-info/validate-sim-data-service-info`.
 - Báo giá chặn: **"Vui lòng chọn thiết bị SIM."** Thiết bị SIM lấy từ `sim/get-device`, API này trả **-302 "Hiện tại không có thông tin chính sách dịch vụ"** ở mọi phường đã thử (HCM: An Đông, An Hội Đông, An Hội Tây; HN: Ba Đình, Bạch Mai, Bồ Đề), kể cả khi gửi kèm gói data → **STG chưa cấu hình chính sách thiết bị SIM** (khớp ghi chú `Tool/SOP`: "stag thiếu chính sách"). `sim/get-list-phone-number` (chọn số) báo "Thông tin không hợp lệ" với mọi thân thử — chưa rõ thân đúng (trong main.dart.js chỉ thấy tên API, không thấy tên trường).
 - FPT.vn không có gói SIM trong danh sách. Khi STG có chính sách: `./sim.sh check` (mặc định Gói data F69 · 1T · Bo SIM KIT); có thể phải thêm `sim/get-device` vào `devs` của khuôn.
+
+## 14. "Tạo đơn HyperFast" — ServiceId 21, khảo sát 08/12/2026: CHƯA tạo được
+
+- Tài khoản sale **có** HyperFast trong `get-permission-services` (không phụ thuộc / loại trừ dịch vụ nào), nhưng:
+  - `group-code/get-sub-service-type` (ServiceId 21) → "Không có thông tin dịch vụ" (`error_service_id`); `order-info/get-sub-service-type` → không có quyền.
+  - Portal (`main.dart.js`) không có API riêng cho HyperFast (không có đường `hyper…`); HyperFast không nằm trong `net/extra` của gói net nào, không có trong `package-view/list` (chỉ có combo FPT Play).
+  - `Tool/SOP` (bấm UI): bấm ô HyperFast không mở form.
+- Kết luận: STG chưa cấu hình gói HyperFast. Cần bên cấu hình thêm loại dịch vụ con / gói cho ServiceId 21 rồi mới dựng khuôn (có thể theo kiểu `group-code` như Ultra Fast Stand Alone).
