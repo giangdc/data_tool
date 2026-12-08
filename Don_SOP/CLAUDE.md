@@ -8,6 +8,10 @@ Ghi chú bàn giao cho các phiên sau. Chi tiết khảo sát API: `khao-sat/KH
 - **Bẫy chặn lặp:** order/validate lặp **cùng SĐT liên hệ + cùng nội dung đơn** → "Đơn hàng xử lý không thành công. Vui lòng thử lại." (khóa kéo dài, tính cả lần chỉ `check`). Vì SĐT liên hệ cố định, nhóm không có SĐT dịch vụ ngẫu nhiên (Oncall, tivi) tự đặt tên KH `QC Test xxxx` mỗi lần (`CUS_NAME=...` để cố định) — đổi tên là qua.
 - SĐT sử dụng dịch vụ (vd SĐT đăng ký FPT Play) = số bất kỳ (tool sinh `0868650xxx`), truyền qua `svcPhone` của `createServiceQuote` (cần `extKey` của nhóm trong `config/service-templates.json`).
 
+## 0b. Excel thống kê đơn theo ngày (user yêu cầu 08/12/2026)
+
+Mọi lệnh tạo đơn (`run.sh`, `cam/play/fsafe/oncall/smarthome/tv/vioedu/vip247/ultrafast.sh`, UI/CLI gốc) tự ghi vào **`output/don-da-tao.xlsx`** (`DON_EXCEL=...` để đổi chỗ): mỗi ngày 1 sheet tên `8-12` (Excel cấm dấu `/` trong tên sheet), ngày mới lên đầu, 3 cột **Dịch vụ | Mã đơn | Số hợp đồng**. HĐ tạo sau (`./run.sh contract <mã đơn>`) tự điền vào đúng dòng của đơn. Ghi ở `src/core/store.js` (`save` / `updateContract*` → `excelLog`) gọi `src/core/excel_log.py` (openpyxl); file đang mở bị khóa thì chỉ cảnh báo `⚠`, đơn vẫn tạo. Đơn trước 08/12 chiều không có trong file.
+
 ## 1. "Tạo đơn net" — lệnh chạy ngay (chốt với user 07/12/2026)
 
 User bảo "tạo đơn net" = tạo **đơn + hợp đồng Internet** trên SOP Desktop STG, gói nào cũng được, nhanh nhất có thể (gọi API, không bấm UI). Mỗi đơn ~17s.
