@@ -9,6 +9,8 @@
 - Bảng lượt đang chạy (Mã đơn, Số HĐ hoặc lý do chưa có HĐ, thời gian) + nhật ký.
 - **Đơn đã tạo theo ngày** (chọn ngày): Giờ · Dịch vụ · Mã đơn · Số hợp đồng · Tổng tiền · link báo giá. Cùng dữ liệu với Excel
   `Don_SOP/output/don-da-tao.xlsx` (mỗi ngày 1 sheet).
+- Nút **⚡ Tạo nhanh: Bật/Tắt** trên header, **mặc định Bật** (nhớ lựa chọn theo trình duyệt). Bật: chỉ hiện khung Tạo nhanh,
+  không tự mở Chrome / đăng nhập portal (không tự Đọc form, không tự tải DS KH). Tắt: về màn bấm portal như cũ.
 - Chạy bằng các script đã kiểm chứng của tool **Don_SOP** (`../Don_SOP/net-nhanh/*.sh`, cần thư mục Don_SOP cạnh SOP; đổi chỗ: `FAST_TOOL_DIR`).
   Gói / chu kỳ mặc định của từng dịch vụ: xem `Don_SOP/CLAUDE.md`.
 

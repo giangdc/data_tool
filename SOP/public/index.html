@@ -130,7 +130,11 @@
   .fast-group b { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .03em; }
   .fast-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 6px; border-radius: 6px; cursor: pointer; font-size: 13px; }
   .fast-item:hover { background: var(--row-hover); }
+  .fast-item { flex-direction: row !important; justify-content: flex-start !important; text-align: left; width: 100%; }
+  .fast-item input { width: auto !important; flex: none; margin: 0; position: relative; top: 2px; }
+  .fast-item span.t { display: flex; flex-direction: column; gap: 1px; }
   .fast-item .sub { color: var(--muted); font-size: 12px; }
+  .fast-groups { display: grid !important; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px 16px !important; }
   .fast-blocked { font-size: 12px; color: var(--muted); margin: 8px 0 0; padding-left: 18px; }
   .fast-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   .fast h3 { font-size: 13px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -142,13 +146,24 @@
   .fast details { margin-top: 8px; font-size: 12px; }
   .fast details pre { max-height: 220px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; margin: 6px 0 0; white-space: pre-wrap; }
   .fast .right { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  /* ---- Bật/tắt mode Tạo nhanh (body.fast-on) ---- */
+  .fast-toggle { background: transparent; color: var(--text); border: 1px solid var(--line); padding: 5px 12px; font-weight: 600; }
+  .fast-toggle[aria-pressed=true] { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+  .fast-toggle:hover:not(:disabled) { background: var(--row-hover); }
+  #fastTitle { display: none; }
+  body.fast-on #fastTitle { display: block; }
+  body.fast-on #title, body.fast-on #menu, body.fast-on main > section.card:not(#fastCard), body.fast-on main > .bottom, body.fast-on #msg,
+  body.fast-on #who, body.fast-on #acctForm, body.fast-on #btnRelogin, body.fast-on #acctEditLink { display: none !important; }
+  body:not(.fast-on) #fastCard { display: none; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="title">SOP – Tạo đơn Internet</h1>
+  <h1 id="fastTitle">SOP – ⚡ Tạo nhanh (API)</h1>
   <span class="badge" id="envBadge">stag</span>
   <div class="bar">
+    <button type="button" id="btnFastMode" class="fast-toggle" aria-pressed="true" title="Bật: chỉ hiện Tạo nhanh (API), không mở trình duyệt. Tắt: tạo đơn bằng cách bấm Portal SOP (chọn gói / form chi tiết)">⚡ Tạo nhanh: Bật</button>
     <span class="who" id="who"><span class="dot"></span><span id="whoText">Chưa có tài khoản</span></span>
     <form id="acctForm" class="hidden" autocomplete="off">
       <input id="acctUser" placeholder="Tài khoản Portal SOP" aria-label="Tài khoản Portal SOP" autocomplete="username">
@@ -339,6 +354,21 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
+// Mode Tạo nhanh (API): mặc định BẬT; nhớ lựa chọn trong trình duyệt. Bật thì không tự mở trình duyệt / đăng nhập portal.
+const fastOn = () => document.body.classList.contains('fast-on');
+function setFastMode(on) {
+  document.body.classList.toggle('fast-on', on);
+  try { localStorage.setItem('fastMode', on ? '1' : '0'); } catch {}
+  const b = $('btnFastMode');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '⚡ Tạo nhanh: Bật' : '⚡ Tạo nhanh: Tắt';
+  document.title = on ? 'SOP – Tạo nhanh (API)' : $('title').textContent;
+}
+setFastMode((() => { try { return localStorage.getItem('fastMode') !== '0'; } catch { return true; } })());
+$('btnFastMode').onclick = () => {
+  setFastMode(!fastOn());
+  if (!fastOn() && typeof initDone !== 'undefined' && initDone) { if (cfg?.credentialsConfigured) loadCustomers(true); autoReadForm(); }
+};
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -501,7 +531,7 @@ function closeMenus() {
 /** Dịch vụ chưa có form đã đọc -> tự bấm "Đọc form" (1 lần / dịch vụ, kết quả lưu lại cho các lần sau). */
 let initDone = false;
 function autoReadForm() {
-  if (!initDone || current === INTERNET || svcOptions[current.id]?.form?.fields?.length || busy || !cfg.credentialsConfigured) return;
+  if (fastOn() || !initDone || current === INTERNET || svcOptions[current.id]?.form?.fields?.length || busy || !cfg.credentialsConfigured) return;
   if (/không mở form|thiếu chính sách/.test(current.note || '')) return;
   if (!/^0\d{9}$/.test(currentPhone())) return;
   $('svcHint').textContent = 'Chưa có form – đang tự đọc form trên portal (1 lần cho dịch vụ này)…';
@@ -512,7 +542,7 @@ function selectService(id) {
   const internet = current === INTERNET;
   store.set('service', current.id);
   history.replaceState(null, '', internet ? location.pathname : '#' + current.id);
-  document.title = `SOP – ${current.name}`;
+  if (!fastOn()) document.title = `SOP – ${current.name}`;
   $('title').textContent = `SOP – Tạo đơn ${current.name}`;
   $('formTitle').textContent = `Tạo đơn ${current.name}`;
   $('svcBox').classList.toggle('hidden', internet);
@@ -948,7 +978,7 @@ $('btnCustomers').onclick = () => startJob('/api/customers', {}, () => { $('log'
 async function loadCustomers(auto) {
   const r = await api('GET', '/api/customers').catch(() => null);
   renderCustomers(r?.customers, r?.updatedAt);
-  if (!r && auto && cfg.credentialsConfigured && !busy) $('btnCustomers').click();
+  if (!r && auto && !fastOn() && cfg.credentialsConfigured && !busy) $('btnCustomers').click();
 }
 
 async function loadRuns() {
@@ -1017,7 +1047,7 @@ document.addEventListener('click', async (e) => {
     const saved = new Set(JSON.parse(store.get(KEY) || '[]'));
     const groups = [...new Set(services.map((x) => x.group))];
     $('fastList').innerHTML = groups.map((g) => `<div class="fast-group"><b>${esc(g)}</b>${services.filter((x) => x.group === g).map((x) =>
-      `<label class="fast-item"><input type="checkbox" value="${esc(x.id)}" ${saved.has(x.id) ? 'checked' : ''}> ${esc(x.label)} <span class="sub">${esc(x.note)}</span></label>`).join('')}</div>`).join('');
+      `<label class="fast-item"><input type="checkbox" value="${esc(x.id)}" ${saved.has(x.id) ? 'checked' : ''}><span class="t">${esc(x.label)}<span class="sub">${esc(x.note)}</span></span></label>`).join('')}</div>`).join('');
     $('fastBlocked').innerHTML = d.blocked.map((x) => `<li>${esc(x.label)}: ${esc(x.why)}</li>`).join('');
     $('fastList').addEventListener('change', () => { store.set(KEY, JSON.stringify(picked())); syncBtn(); });
     syncBtn();
