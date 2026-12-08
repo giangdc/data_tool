@@ -587,6 +587,7 @@ function pricedLine(priced, tmpl, pick) {
   const list = priced.Price || [];
   let p = list.find((x) => x.Default === 1) || list[0];
   if (pick === 'priced' && p && !(p.TotalVAT > 0)) p = list.find((x) => x.TotalVAT > 0) || p;
+  if (pick?.ids) p = list.find((x) => pick.ids.includes(x.PolicyId)) || p; // chọn chính sách cụ thể theo PolicyId
   const out = { ...tmpl };
   for (const k of Object.keys(out)) {
     if (p && k in p && k !== 'Default' && k !== 'ServiceCode') out[k] = p[k];
@@ -602,6 +603,7 @@ export function buildValidate(t, cust, reqPQ, pr, phone, service, pick) {
   const val = JSON.parse(JSON.stringify(shell).replaceAll(`"${sp}"`, JSON.stringify(phone)));
   const addr = (t.validateService?.body?.OrderDetails || [])[0]?.Address || val.OrderDetails?.[0]?.Address;
   let total = 0;
+  const netExtProds = {};
   const priceLines = (reqList, resList, key) => {
     const out = [];
     for (const rq of reqList || []) {
@@ -612,6 +614,7 @@ export function buildValidate(t, cust, reqPQ, pr, phone, service, pick) {
         const { line, price: p } = pricedLine(pd, tmpl, pick);
         if (!p) throw new Error(`App báo: Không tìm thấy chính sách giá cho ${pd.SubServiceName}${pd.PrePaidName ? ` (${pd.PrePaidName})` : ''}.`);
         lines.push(line); total += p.TotalVAT || 0;
+        if (p.ExtendedProducts?.length) netExtProds[rq.ServiceId] = p.ExtendedProducts; // thiết bị đi kèm gói (Internet: ONT) theo chính sách
         for (const e of [...(p.ExtendedServices || []), ...(key === 'ProductDetail' ? [] : [])]) {
           const ex = { ...tmpl };
           for (const k of Object.keys(e)) if (k in tmpl || /^Apply/.test(k)) ex[k] = e[k];
@@ -619,7 +622,13 @@ export function buildValidate(t, cust, reqPQ, pr, phone, service, pick) {
         }
       });
       // Thiết bị Internet đi kèm (ONT 0đ) không được báo giá trả lại -> giữ nguyên dòng request như Portal.
-      if (!lines.length && rq.ServiceId === 1 && key === 'ProductDetail') lines.push(...clone(rq[key] || []));
+      if (!lines.length && rq.ServiceId === 1 && key === 'ProductDetail') {
+        // Như bán Internet (setPricedLines): thiết bị = ExtendedProducts Default=1 của chính sách gói đã chọn; không có thì giữ dòng request
+        const dev = (netExtProds[1] || []).find((x) => x.Default === 1);
+        if (process.env.DEBUG_PAY) console.log('   ONT theo chính sách:', (netExtProds[1] || []).map((x) => `${x.SubServiceName}${x.Default === 1 ? '*' : ''} pol ${x.PolicyId} ${x.TotalVAT}`).join(' · ') || '(không có)');
+        if (dev) for (const r0 of (rq[key] || []).slice(0, 1)) { const x = clone(r0); for (const k of Object.keys(dev)) if ((k in r0 || /^Apply/.test(k)) && k !== 'Default') x[k] = clone(dev[k]); lines.push(x); total += dev.TotalVAT || 0; }
+        else lines.push(...clone(rq[key] || []));
+      }
       out.push({ ...rq, [key]: lines });
     }
     return out;
@@ -735,7 +744,7 @@ export async function createServiceQuote(opts = {}) {
   if (!ok(price) || !result(price)?.Key) throw new Error('Lấy báo giá lỗi: ' + errMsg(price));
   const pr = result(price);
   // Mặc định (QC chốt 2026-11-30): chính sách mặc định 0đ mà có chính sách có giá -> chọn chính sách có giá. policyPick: 'default' để giữ mặc định hệ thống.
-  const val = buildValidate(t, svcTpl()._customer, reqPQ, pr, phone, opts.service, opts.policyPick ?? 'priced');
+  const val = buildValidate(t, svcTpl()._customer, reqPQ, pr, phone, opts.service, opts.policyIds ? { ids: opts.policyIds } : (opts.policyPick ?? 'priced'));
   // opts.svcPhone: SĐT sử dụng dịch vụ (vd FSafe Go) khác SĐT khách hàng -> chỉ đổi ô SĐT của dịch vụ.
   if (opts.svcPhone) for (const k of [t.extKey || t.extKeys?.[0]].filter(Boolean)) if (val.ExtendedProperties?.[k]) val.ExtendedProperties[k].PhoneNumber = opts.svcPhone;
   if (X) X.val(val);
@@ -758,13 +767,26 @@ export async function createServiceQuote(opts = {}) {
   // Như Portal: order/validate-price trả danh sách phương thức thanh toán hợp lệ cho báo giá này -> lấy mặc định của hệ thống.
   let payTypes = [];
   if (opts.probePay) try {
-    const vpr = await ctx.api(P(v, "order/validate-price"), { ...reqPQ, POPCode: reqPQ.POPCode ?? null, IsValidatePolicyOnly: false, PaymentPreviousId: 0, PaymentCurrentId: 0, Key: pr.Key });
+    const od = val.OrderDetails?.[0] || {}; // như bán thêm: gửi các dòng ĐÃ gắn giá (dòng của báo giá thô -> "Chính sách giá … không còn phù hợp")
+    const vpr = await ctx.api(P(v, "order/validate-price"), { ...reqPQ, Services: od.Services, Products: od.Products, POPCode: reqPQ.POPCode ?? null, IsValidatePolicyOnly: false, PaymentPreviousId: 0, PaymentCurrentId: 0, Key: pr.Key });
     const vp = result(vpr);
+    if (process.env.DEBUG_PAY) console.log('   validate-price:', vp ? Object.keys(vp).join(',') : errMsg(vpr));
     payTypes = (vp?.PaymentTypes || []).map((x) => ({ id: x.PaymentTypeId, name: x.PaymentTypeName }));
     if (vp?.PaymentTypeDefault?.PaymentTypeId) val.OrderInfo.PaymentType = vp.PaymentTypeDefault.PaymentTypeId;
   } catch {}
   const payType = opts.paymentType ?? t.gen?.paymentType;
   if (payType != null) val.OrderInfo.PaymentType = payType;
+  if (opts.probePay) try { // như Portal / bán thêm: validate-price -> order/total (theo PTTT) -> validate
+    const od = val.OrderDetails?.[0] || {};
+    const tt = await ctx.api(P(v, 'order/total'), { PolicyKey: pr.Key, PaymentTypeId: val.OrderInfo.PaymentType, DiscountComboRenew: 0, ObjId: val.OrderInfo.ObjId ?? 0,
+      Services: od.Services, Products: od.Products, Vouchers: [], ExtendedInfo: reqPQ.ExtendedInfo || [] });
+    const tot = result(tt);
+    if (process.env.DEBUG_PAY) console.log('   order/total:', tot ? `${tot.TotalVAT} (giảm ${tot.DiscountPayment || 0})` : errMsg(tt));
+    if (tot) Object.assign(val.OrderInfo, { TotalVATOriginal: tot.TotalVATOriginal, TotalVAT: tot.TotalVAT, Discount: tot.Discount || 0, DiscountPayment: tot.DiscountPayment || 0 });
+    const mp = result(await ctx.api(P(v, 'order-info/get-method-pay-charges'), { ServiceList: val.OrderInfo.ServiceList })) || [];
+    const m = mp.find((x) => x.Position === 1) || mp[0];
+    if (m && !val.CustomerInfo.PayMonthlyCharges) val.CustomerInfo.PayMonthlyCharges = m.PayMonthlyChargesId;
+  } catch (e) { if (process.env.DEBUG_PAY) console.log('   order/total lỗi:', e.message); }
   const needEmail = t.gen?.email || (opts.withServices || []).map((w) => svcTpl()[w]?.gen?.email).find(Boolean); // Oncall gộp vào đơn cũng cần email
   if (needEmail && !val.CustomerInfo.Email) val.CustomerInfo.Email = needEmail;
   if (opts.validateOnly) { // chạy order/validate (không order/update) để kiểm tra đủ thông tin tạo đơn, không sinh đơn

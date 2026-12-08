@@ -33,6 +33,7 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/fsafe.sh` + `fsafe.mjs` | FSafe Go: `list / check / create [gói|1|3|5] [chu kỳ|1T|3T|6T]` — xem §7 |
 | `net-nhanh/oncall.sh` + `oncall.mjs` | Tổng đài Oncall: `list / check / create [gói|1|2] [chu kỳ|1T|6T|14T|21T]` — xem §8 |
 | `net-nhanh/smarthome.sh` + `smarthome.mjs` | FPT Smart Home: `list / scan / check / create [mẫu[xSL]] ...` (chép từ tv.mjs) — xem §9 |
+| `net-nhanh/vioedu.sh` + `vioedu.mjs` | VioEdu Stand Alone (kèm Internet Sky): `list / pricing / check / create [gói] [chu kỳ]`, PTTT mặc định Napas — xem §11 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -173,3 +174,20 @@ node src/cli.js methods https://staging.fpt.vn/internet/goi-giga            # xe
 node src/cli.js create  https://staging.fpt.vn/internet/goi-giga --extras 1907 --pm COD   # SĐT mặc định của tool = SĐT nhận SMS
 ```
 - Đơn đã tạo 08/12: **0000OWTWE5EO** (FPT.vn id 4383) · Giga trả sau 1 tháng + Gói Ultra Fast SA · COD · 338.900đ · "Đã tạo đơn · Thanh toán tại nhà".
+
+## 11. "Tạo đơn VioEdu" — ServiceId 13, khảo sát 08/12/2026
+
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./vioedu.sh create              # Gói VioEdu Combo 3 môn · 6T + Internet Sky 6T · 2.498.000đ · PTTT Napas
+./vioedu.sh create "Gói VioEdu Combo 3 môn" 12T   # 2.918.000đ
+PAY=12 ./vioedu.sh create       # đổi PTTT: 12 Thanh toán khi triển khai · 16 Chuyển khoản · 10 Napas · 13 Momo-QR
+./vioedu.sh check [gói] [chu kỳ]   # order/validate, KHÔNG sinh đơn; in danh sách PTTT hợp lệ
+./vioedu.sh list | pricing
+```
+- VioEdu Stand Alone (SubServiceType 40) **bắt buộc mua kèm Internet gói Sky** (khuôn `gen.with` Sky 6T) → đơn = Sky 6T 1.200.000 + PLĐ Net 99.000 + VioEdu + Internet hub AX1800GZ (0đ). Tại địa chỉ khuôn chỉ có **Gói VioEdu Combo 3 môn**: 6T 1.199.000 / 12T 1.619.000đ (chính sách "[ISC TEST] VIOEDU có đk - 27/10").
+- **Lỗi cũ "Phương thức thanh toán đã chọn không hợp lệ" (mọi PTTT) — đã gỡ.** Gốc: dòng thiết bị Internet chép từ khuôn đơn Internet (ONT 1 port 1G, PolicyId 0) không khớp chính sách Sky → `order/total` báo "Chính sách giá … không còn phù hợp" và validate chặn PTTT. Sửa `buildValidate`: thiết bị Internet = `ExtendedProducts` Default=1 của chính sách gói Internet đã chọn (như `setPricedLines` của đơn Internet); không có thì giữ dòng request như cũ.
+- **Lấy được PTTT hợp lệ (có Napas = 10)**: `createServiceQuote({ probePay: true })` giờ gửi `order/validate-price` với các dòng **đã gắn giá** (trước gửi dòng báo giá thô → "không còn phù hợp"), rồi `order/total` + `get-method-pay-charges` như Portal. FSafe Go thử cùng đường ra 13 PTTT (8 VNPay-QR, 10 Napas, 1 Tiền mặt…). `DEBUG_PAY=1` in phản hồi validate-price / order/total / ONT theo chính sách. Các nhóm khác (FSafe, Oncall, Camera Only, Smart Home) check lại vẫn OK.
+- `createServiceQuote` thêm `opts.policyIds` (chọn chính sách theo PolicyId thay chính sách mặc định); `vioedu.sh` nhận `POLICY=<id,..>`.
+- FPT.vn (gói Sky / Giga) không có VioEdu trong dịch vụ bổ sung.
+- Đơn đã tạo 08/12: **HCMXK0026Z1H** (VioEdu Combo 3 môn 6T + Sky 6T · 2.498.000đ · Napas). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
