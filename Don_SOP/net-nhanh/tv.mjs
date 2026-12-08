@@ -43,8 +43,11 @@ const dev = (pkg) => pkg.split(' › ')[1];
 // ("Đơn hàng xử lý không thành công. Vui lòng thử lại.") -> gặp thì đổi mẫu/SL, hoặc TV_PHONE=... để dùng số khác.
 const envFile = (() => { try { return fs.readFileSync(new URL('.env', ROOT), 'utf8'); } catch { return ''; } })();
 const PHONE = process.env.TV_PHONE || process.env.SMS_PHONE || (envFile.match(/^SMS_PHONE=(.+)$/m) || [])[1]?.trim();
+// STG chặn order/validate lặp CÙNG SĐT liên hệ + CÙNG nội dung đơn ("Đơn hàng xử lý không thành công. Vui lòng thử lại."),
+// kể cả lần trước chỉ là check -> mỗi lần chạy đặt tên KH khác (QC Test + 4 số ngẫu nhiên; CUS_NAME=... để cố định).
+const NAME = process.env.CUS_NAME || 'QC Test ' + String(Math.floor(Math.random() * 10000)).padStart(4, '0');
 const opts = (items) => ({
-  service: S, phone: PHONE, package: items[0].pkg, device: dev(items[0].pkg), qty: items[0].qty,
+  service: S, phone: PHONE, name: NAME, package: items[0].pkg, device: dev(items[0].pkg), qty: items[0].qty,
   extraItems: items.slice(1).map((x) => ({ package: x.pkg, device: dev(x.pkg), qty: x.qty })),
 });
 const desc = (items) => items.map((x) => `${dev(x.pkg)} ×${x.qty}`).join(' + ');

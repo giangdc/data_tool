@@ -5,6 +5,7 @@ Ghi chú bàn giao cho các phiên sau. Chi tiết khảo sát API: `khao-sat/KH
 ## 0. SĐT trên đơn test (user chốt 08/12/2026)
 
 - **SĐT liên hệ KH luôn là `SMS_PHONE` trong `.env`** (số của user, hệ thống gửi SMS báo giá / thanh toán tới số này). play.mjs, tv.mjs đọc biến này; không ghi cứng số vào code.
+- **Bẫy chặn lặp:** order/validate lặp **cùng SĐT liên hệ + cùng nội dung đơn** → "Đơn hàng xử lý không thành công. Vui lòng thử lại." (khóa kéo dài, tính cả lần chỉ `check`). Vì SĐT liên hệ cố định, nhóm không có SĐT dịch vụ ngẫu nhiên (Oncall, tivi) tự đặt tên KH `QC Test xxxx` mỗi lần (`CUS_NAME=...` để cố định) — đổi tên là qua.
 - SĐT sử dụng dịch vụ (vd SĐT đăng ký FPT Play) = số bất kỳ (tool sinh `0868650xxx`), truyền qua `svcPhone` của `createServiceQuote` (cần `extKey` của nhóm trong `config/service-templates.json`).
 
 ## 1. "Tạo đơn net" — lệnh chạy ngay (chốt với user 07/12/2026)
@@ -30,6 +31,7 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/cam.sh` + `cam.mjs` | Camera: `scan / check / create` (dùng `createServiceQuote`), mặc định từng nhóm ở `DEF` — xem §4 |
 | `net-nhanh/play.sh` + `play.mjs` | FPT Play: `list / check / create [nobox|box[=tên box]] [gói] [chu kỳ]` — xem §6 |
 | `net-nhanh/fsafe.sh` + `fsafe.mjs` | FSafe Go: `list / check / create [gói|1|3|5] [chu kỳ|1T|3T|6T]` — xem §7 |
+| `net-nhanh/oncall.sh` + `oncall.mjs` | Tổng đài Oncall: `list / check / create [gói|1|2] [chu kỳ|1T|6T|14T|21T]` — xem §8 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -92,7 +94,7 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 ```
 - Tivi là "thiết bị lẻ" của nhóm **Sản phẩm khác** (`retailequipment/list-type`), 3 nhóm cha: **Tivi** (18 mẫu Samsung cũ, 4.500.000đ, chính sách "Ti vi Sam Sung", có biến thể TIN/PNC và NCC - SamSung), **Tivi Casper** (2), **Tivi SamSung** (8 mẫu 2025–2026) — 2 nhóm sau chính sách "SOP Bán TV lẻ - 03/09" (còn "DKOL Bán lẻ TV - 03/12"), triển khai NCC (Casper / SamSung). 28/28 mẫu có chính sách tại địa chỉ khuôn.
 - **Nhiều tivi:** khác mẫu = nhiều dòng (`extraItems`); **cùng mẫu = 1 dòng có `Qty`** (2 dòng cùng mẫu thì báo giá gộp thành 1 → order/validate lỗi). Đã thêm `opts.qty` + `extraItems[].qty` vào `createServiceQuote` (src/app/order.js); báo giá nhân đúng theo SL (chính sách SL1-999).
-- **Bẫy:** validate lặp **cùng SĐT + cùng nội dung đơn** → "Đơn hàng xử lý không thành công. Vui lòng thử lại." (đổi SĐT là qua). SĐT liên hệ = `SMS_PHONE` (§0); gặp lỗi này thì đổi mẫu/SL hoặc `TV_PHONE=...`.
+- **Bẫy:** validate lặp **cùng SĐT + cùng nội dung đơn** → "Đơn hàng xử lý không thành công. Vui lòng thử lại." (đổi SĐT là qua). Đã xử lý bằng tên KH ngẫu nhiên (§0).
 - Đơn đã tạo 07/12: **HCMXJ0026Z0D** (Casper 32" ×1 · 3.378.531đ), **HCMXJ0026Z0F** (Samsung 32" UA32H5000 ×2 + Casper 32" ×1 + Casper 50" ×1 · 18.576.270đ). HĐ bị chặn vì tài khoản sale tồn phiếu (như Internet/Camera) → `./run.sh contract <mã đơn>` sau khi gỡ.
 
 ## 6. "Tạo đơn FPT Play" — ServiceId 7, khảo sát 08/12/2026
@@ -123,3 +125,17 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 - 9/9 tổ hợp có chính sách, **cùng 50.000đ** (chính sách test "fsafe go - 05/11") — giá không đổi theo số thiết bị / chu kỳ.
 - SĐT tài khoản FSafe (`ExtendedProperties.FSafeGo.PhoneNumber`) = số ngẫu nhiên `0868650xxx` (`FSAFE_PHONE=...` để cố định); SĐT liên hệ = `SMS_PHONE` (§0). Dùng lại số vừa lên đơn (chưa có HĐ) vẫn qua order/validate — chưa thử khi đã có HĐ (cross-sell.js ghi "mỗi số chỉ đăng ký 1 lần").
 - Đơn đã tạo 08/12: **HCMXK0026Z0Q** (1 device · 1T · 50.000đ). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+## 8. "Tạo đơn Tổng đài Oncall" — ServiceId 8, khảo sát 08/12/2026
+
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./oncall.sh create          # Oncall 1 · Gói 14T (12T+2) · 1.200.000đ
+./oncall.sh create 2 6T     # Oncall 2 · Gói 6T (6T+0) · 800.000đ
+./oncall.sh check [gói] [chu kỳ]   # order/validate, KHÔNG sinh đơn
+./oncall.sh list            # báo giá thử mọi gói × chu kỳ
+```
+- Không thiết bị, bán riêng được. Khuôn `gen` (`oncall/oncall-packages`, validate `validate-oncall-service-info`); **bắt buộc email KH** (khuôn: `qctest@example.com`, `ExtendedProperties.Oncall.Email`).
+- Đơn luôn tự kèm dòng **"PHM Call" (Gói 1T trả sau, 0đ)**. Chính sách "AUTO Oncall -1 - 23/10".
+- Có chính sách: Oncall 1 · 14T (12T+2) 1.200.000đ / 21T (20T+1) 5.500.000đ · Oncall 2 · 1T trả sau 0đ / 6T 800.000đ / 14T (12T+2) 2.000.000đ.
+- Đơn đã tạo 08/12: **HCMXK0026Z0T** (Oncall 2 · 6T · 800.000đ), **HCMXK0026Z0U** (Oncall 1 · 14T · 1.200.000đ). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
