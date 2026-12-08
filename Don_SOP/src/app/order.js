@@ -334,7 +334,7 @@ export async function createQuote(opts = {}) {
     ...(voucher ? { voucher: [voucher].flat().map((x) => x.Code).join('+'), voucherDiscount: discount } : {}), ...(voucherTried.length ? { voucherErrors: voucherTried } : {}),
     quotationCode: quote?.QuotationCode, quotationUrl: quote?.URL, status: quote?.StatusDescription,
     phone: patch.phone, name: patch.name,
-    package: serviceDetail?.[0]?.SubServiceName || 'Giga (mẫu)',
+    service: 'Internet', package: serviceDetail?.[0]?.SubServiceName || 'Giga (mẫu)',
     ward: addr?.wardName, street: addr?.streetName,
     createdAt: new Date().toISOString(),
   };
@@ -824,7 +824,7 @@ export async function createServiceQuote(opts = {}) {
   const rec = {
     orderId: up.OrderId, orderCode: up.OrderCode, totalVAT: val.OrderInfo?.TotalVAT,
     quotationCode: quote?.QuotationCode, quotationUrl: quote?.URL, status: quote?.StatusDescription,
-    phone, name: val.CustomerInfo.FullName, package: `${opts.service}: ${items.join(' · ')}`, source: 'desktop',
+    service: opts.service, phone, name: val.CustomerInfo.FullName, package: `${opts.service}: ${items.join(' · ')}`, source: 'desktop',
     createdAt: new Date().toISOString(),
   };
   save(rec);
