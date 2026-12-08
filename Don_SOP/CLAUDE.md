@@ -32,6 +32,7 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/play.sh` + `play.mjs` | FPT Play: `list / check / create [nobox|box[=tên box]] [gói] [chu kỳ]` — xem §6 |
 | `net-nhanh/fsafe.sh` + `fsafe.mjs` | FSafe Go: `list / check / create [gói|1|3|5] [chu kỳ|1T|3T|6T]` — xem §7 |
 | `net-nhanh/oncall.sh` + `oncall.mjs` | Tổng đài Oncall: `list / check / create [gói|1|2] [chu kỳ|1T|6T|14T|21T]` — xem §8 |
+| `net-nhanh/smarthome.sh` + `smarthome.mjs` | FPT Smart Home: `list / scan / check / create [mẫu[xSL]] ...` (chép từ tv.mjs) — xem §9 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -143,3 +144,17 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 - Đơn luôn tự kèm dòng **"PHM Call" (Gói 1T trả sau, 0đ)**. Chính sách "AUTO Oncall -1 - 23/10".
 - Có chính sách: Oncall 1 · 14T (12T+2) 1.200.000đ / 21T (20T+1) 5.500.000đ · Oncall 2 · 1T trả sau 0đ / 6T 800.000đ / 14T (12T+2) 2.000.000đ.
 - Đơn đã tạo 08/12: **HCMXK0026Z0T** (Oncall 2 · 6T · 800.000đ), **HCMXK0026Z0U** (Oncall 1 · 14T · 1.200.000đ). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+## 9. "Tạo đơn FPT Smart Home" — ServiceId 9, khảo sát 08/12/2026
+
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./smarthome.sh create                      # 1 công tắc CTCU 1 chu nhat trang BLE SNBR011 · 2.500.000đ
+./smarthome.sh create SNBR011x2 LDBR012    # nhiều thiết bị / SL trên 1 đơn (cú pháp như tv.sh)
+./smarthome.sh check SNBR011x2 LDBR012x3   # order/validate, KHÔNG sinh đơn
+./smarthome.sh list | scan
+```
+- Thiết bị lẻ dựng từ API (`smarthome/device` = danh sách, `smarthome/property` = biến thể Mới + Không / Mới + TIN/PNC; tool chọn TIN/PNC). Không gói, không chu kỳ, bán riêng được.
+- Tại địa chỉ khuôn chỉ có **2 thiết bị**, đều có chính sách "giang test smarthome - 01/12": **CTCU 1 chu nhat trang BLE SNBR011** 2.500.000đ · **Den LED downlight 90/7W BLE LDBR012** 2.000.000đ.
+- Sửa `createServiceQuote`: nhóm gen dạng thiết bị lẻ (Smart Home) lấy thiết bị thêm (`extraItems`) từ danh sách thiết bị (trước tìm nhầm trong biến thể của thiết bị đầu); `genProdLine` mang `Qty`, `opts.qty` áp cho thiết bị đầu. Báo giá nhân đúng SL.
+- Đơn đã tạo 08/12: **HCMXK0026Z10** (SNBR011 ×1 · 2.500.000đ), **HCMXK0026Z11** (SNBR011 ×2 + LDBR012 ×1 · 7.000.000đ). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).

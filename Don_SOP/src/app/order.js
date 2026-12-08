@@ -462,7 +462,7 @@ const mapPkg = (x) => ({ id: x.SubServiceId, name: x.SubServiceName, typeId: x.S
   prepaids: (x.PrePaid || []).map((p) => ({ key: p.Key, label: p.Value, prepaid: p.PrePaid, months: p.MonthUsed })) });
 const genSvcLine = (g, pk, pp) => ({ ...genShape().svc, ServiceId: g.id, ServiceName: g.name, SubServiceTypeId: pk.typeId, SubServiceTypeName: pk.typeName, SubServiceId: pk.id, SubServiceName: pk.name,
   PrePaid: pp.prepaid, PrePaidName: pp.label, MonthUsed: pp.months, Key: pp.key, DeployTypeId: pk.deploy?.DeployTypeId ?? 0, DeployTypeName: pk.deploy?.DeployTypeName ?? 'Không' });
-const genProdLine = (g, dv) => { const l = { ...genShape().prod, ServiceId: g.id, ServiceName: g.name }; for (const k of [...DEV_KEYS, 'ApplySubServiceId', 'ApplyPrePaid']) if (k in dv) l[k] = dv[k]; return l; };
+const genProdLine = (g, dv) => { const l = { ...genShape().prod, ServiceId: g.id, ServiceName: g.name }; for (const k of [...DEV_KEYS, 'ApplySubServiceId', 'ApplyPrePaid', 'Qty']) if (k in dv) l[k] = dv[k]; return l; };
 // Dựng validateService + priceQuotation cho nhóm gen theo lựa chọn (sel: {pk, pp, dv}).
 async function genTemplate(ctx, t, sel) {
   const g = t.gen, Services = [], Products = [];
@@ -663,18 +663,18 @@ export async function createServiceQuote(opts = {}) {
     const dv = want.device ? (devs.find((d) => d.label === want.device) || pref(devs.filter((d) => norm(d.SubServiceName) === norm(want.device)))[0]) : null;
     if (want.device && !dv) throw new Error(`App báo: Thiết bị "${want.device}" không áp dụng cho ${pk.name}${pp ? ' ' + pp.label : ''}.`);
     if (retailKind && !dv) throw new Error('App báo: Chưa chọn thiết bị.');
-    sel = { pk, pp, dv, dependsOnPkg: !!(t.gen ? t.gen.devs?.[0]?.dependsOnPkg : t.options.devices?.dependsOnPkg), retail: retailKind };
+    sel = { pk, pp, dv: dv && t.gen && opts.qty > 1 ? { ...dv, Qty: Number(opts.qty) } : dv, dependsOnPkg: !!(t.gen ? t.gen.devs?.[0]?.dependsOnPkg : t.options.devices?.dependsOnPkg), retail: retailKind };
     // opts.qty: số lượng thiết bị đầu (Sản phẩm khác). opts.extraItems: [{package, device?, qty?}] -> thêm thiết bị vào CÙNG đơn (chỉ nhóm thiết bị lẻ, vd Sản phẩm khác)
     if (opts.extraItems?.length) {
       if (!retailKind && !t.gen) throw new Error(`Nhóm "${opts.service}" chưa hỗ trợ nhiều thiết bị trên 1 đơn.`);
       sel.extra = [];
       // Nhóm dựng từ API có thiết bị (vd Camera Only): thêm thiết bị cùng gói, chọn theo nhãn trong danh sách thiết bị của gói
-      if (t.gen) for (const it of opts.extraItems) {
+      if (t.gen && !retailKind) for (const it of opts.extraItems) {
         const v2 = devs.find((d) => d.label === it.device) || pref(devs.filter((d) => norm(d.SubServiceName) === norm(it.device)))[0];
         if (!v2) throw new Error(`App báo: Thiết bị "${it.device}" không áp dụng cho ${pk.name}${pp ? ' ' + pp.label : ''}.`);
         sel.extra.push(v2);
       }
-      if (!t.gen) for (const it of opts.extraItems) {
+      if (!t.gen || retailKind) for (const it of opts.extraItems) { // thiết bị lẻ (Sản phẩm khác, Smart Home): mỗi mục là 1 thiết bị khác
         const p2 = pks.find((x) => x.name === it.package) || pks.find((x) => norm(x.name) === norm(it.package)) || pks.find((x) => norm(x.name).endsWith(norm(it.package)));
         if (!p2) throw new Error(`App báo: Không có "${it.package}" tại địa chỉ này.`);
         const d2 = pref(await serviceDevices(opts.service, p2.id, undefined, ctx));
