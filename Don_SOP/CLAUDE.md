@@ -2,6 +2,11 @@
 
 Ghi chú bàn giao cho các phiên sau. Chi tiết khảo sát API: `khao-sat/KHAO_SAT.md`.
 
+## 0. SĐT trên đơn test (user chốt 08/12/2026)
+
+- **SĐT liên hệ KH luôn là `SMS_PHONE` trong `.env`** (số của user, hệ thống gửi SMS báo giá / thanh toán tới số này). play.mjs, tv.mjs đọc biến này; không ghi cứng số vào code.
+- SĐT sử dụng dịch vụ (vd SĐT đăng ký FPT Play) = số bất kỳ (tool sinh `0868650xxx`), truyền qua `svcPhone` của `createServiceQuote` (cần `extKey` của nhóm trong `config/service-templates.json`).
+
 ## 1. "Tạo đơn net" — lệnh chạy ngay (chốt với user 07/12/2026)
 
 User bảo "tạo đơn net" = tạo **đơn + hợp đồng Internet** trên SOP Desktop STG, gói nào cũng được, nhanh nhất có thể (gọi API, không bấm UI). Mỗi đơn ~17s.
@@ -23,6 +28,7 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/clockfix.mjs` | Bù lệch giờ máy theo header `date` của sapi.fpt.vn |
 | `net-nhanh/net.mjs` | Lệnh `keys / scan / create / contract`, dùng `src/app/order.js` (`createQuote`, `createContract`, `checkPrice`, `listPackages`) |
 | `net-nhanh/cam.sh` + `cam.mjs` | Camera: `scan / check / create` (dùng `createServiceQuote`), mặc định từng nhóm ở `DEF` — xem §4 |
+| `net-nhanh/play.sh` + `play.mjs` | FPT Play: `list / check / create [nobox|box[=tên box]] [gói] [chu kỳ]` — xem §6 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -85,5 +91,20 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 ```
 - Tivi là "thiết bị lẻ" của nhóm **Sản phẩm khác** (`retailequipment/list-type`), 3 nhóm cha: **Tivi** (18 mẫu Samsung cũ, 4.500.000đ, chính sách "Ti vi Sam Sung", có biến thể TIN/PNC và NCC - SamSung), **Tivi Casper** (2), **Tivi SamSung** (8 mẫu 2025–2026) — 2 nhóm sau chính sách "SOP Bán TV lẻ - 03/09" (còn "DKOL Bán lẻ TV - 03/12"), triển khai NCC (Casper / SamSung). 28/28 mẫu có chính sách tại địa chỉ khuôn.
 - **Nhiều tivi:** khác mẫu = nhiều dòng (`extraItems`); **cùng mẫu = 1 dòng có `Qty`** (2 dòng cùng mẫu thì báo giá gộp thành 1 → order/validate lỗi). Đã thêm `opts.qty` + `extraItems[].qty` vào `createServiceQuote` (src/app/order.js); báo giá nhân đúng theo SL (chính sách SL1-999).
-- **Bẫy:** validate lặp **cùng SĐT + cùng nội dung đơn** → "Đơn hàng xử lý không thành công. Vui lòng thử lại." (đổi SĐT là qua). tv.mjs dùng SĐT ngẫu nhiên `0868650xxx` mỗi lần (`TV_PHONE=...` để cố định).
+- **Bẫy:** validate lặp **cùng SĐT + cùng nội dung đơn** → "Đơn hàng xử lý không thành công. Vui lòng thử lại." (đổi SĐT là qua). SĐT liên hệ = `SMS_PHONE` (§0); gặp lỗi này thì đổi mẫu/SL hoặc `TV_PHONE=...`.
 - Đơn đã tạo 07/12: **HCMXJ0026Z0D** (Casper 32" ×1 · 3.378.531đ), **HCMXJ0026Z0F** (Samsung 32" UA32H5000 ×2 + Casper 32" ×1 + Casper 50" ×1 · 18.576.270đ). HĐ bị chặn vì tài khoản sale tồn phiếu (như Internet/Camera) → `./run.sh contract <mã đơn>` sau khi gỡ.
+
+## 6. "Tạo đơn FPT Play" — ServiceId 7, khảo sát 08/12/2026
+
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./play.sh create              # không box: V.VIP · Gói 6T (6T+0) → 180.000đ (gói + dòng "PLĐ FPL" 1T trả sau)
+./play.sh create box          # kèm 1 box: + FPT Play Box S550 (Mới + TIN/PNC) → 1.860.000đ
+./play.sh create box="FPT Play Box 650" VIP "Gói 3T (3T+0)"   # box / gói / chu kỳ khác
+./play.sh check [nobox|box]   # order/validate, KHÔNG sinh đơn
+./play.sh list                # 14 gói (Hotel 3/4, iZi, Max, ProMax, TVGold, V.VIP, V.VIP Plus, VIP, ZPlay) + box
+```
+- Tool: `createServiceQuote` thêm `opts.noDevice` (bỏ box mặc định của khuôn); khuôn "FPT Play" thêm `extKey: "FPTPlay"` để SĐT dùng FPT Play (`ExtendedProperties.FPTPlay.PhoneNumber`) tách khỏi SĐT liên hệ.
+- Box chọn được: Box 4K, FPT TV 4K FX6 (Vat tu IPTV), FPT Play Box S550 / T550 / S500 / T590 / 650 (Mới hoặc Cũ) / S400.
+- **FPT Play Stand Alone** (ServiceId 5, `SA=1 ./play.sh ...`): gói Cine / Premium / V.VIP 1 / V.VIP 2, box FPT Play Box 650. order/validate báo **"Số <SMS_PHONE> đã được gắn với hợp đồng SGABP5088"** → SĐT liên hệ đã có HĐ Play SA nên chưa tạo được (khác nhóm 7).
+- Đơn đã tạo 08/12: **HCMXK0026Z0O** (không box, 180.000đ), **HCMXK0026Z0P** (+ Box S550, 1.860.000đ); có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).

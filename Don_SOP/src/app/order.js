@@ -646,6 +646,7 @@ export async function createServiceQuote(opts = {}) {
   const swap = (o) => JSON.parse(JSON.stringify(o).replaceAll(`"${t.phone}"`, JSON.stringify(phone)));
   // Gói / chu kỳ / thiết bị user chọn (mặc định theo mẫu)
   const want = { ...(t.default || {}), ...Object.fromEntries(['package', 'prepaid', 'device'].filter((k) => opts[k]).map((k) => [k, opts[k]])) };
+  if (opts.noDevice) delete want.device; // FPT Play / Play SA không kèm box
   let sel = null;
   const retailKind = t.gen ? !t.gen.pkgs?.length : t.options?.kind === 'retail';
   if (t.options || t.gen) {

@@ -4,7 +4,7 @@
 //   scan                       báo giá thử từng mẫu (không tạo đơn) → output/tv-scan.json
 //   check  [mẫu[xSL]] ...      chạy order/validate như tạo đơn nhưng KHÔNG sinh đơn
 //   create [mẫu[xSL]] ...      tạo đơn + HĐ
-// SĐT KH: ngẫu nhiên 0868650xxx mỗi lần (TV_PHONE=... để cố định).
+// SĐT KH: SMS_PHONE trong Don_SOP/.env (TV_PHONE=... để dùng số khác).
 // mẫu = 1 đoạn tên tivi (không phân biệt hoa thường), vd E32HAC110, UA32H5000, "Casper 50". xSL = số lượng (mặc định 1).
 // Cùng mẫu → 1 dòng Số lượng SL (2 dòng cùng mẫu thì báo giá gộp → order/validate lỗi). Nhiều mẫu → nhiều dòng trên 1 đơn.
 import fs from 'node:fs';
@@ -39,9 +39,10 @@ async function resolve(specs, ctx) {
   return items;
 }
 const dev = (pkg) => pkg.split(' › ')[1];
-// STG chặn validate lặp cùng SĐT + cùng nội dung đơn ("Đơn hàng xử lý không thành công. Vui lòng thử lại.")
-// -> mỗi lần chạy dùng SĐT test khác (đầu số của khuôn 0868650 + 3 số ngẫu nhiên); đặt cố định bằng TV_PHONE=...
-const PHONE = process.env.TV_PHONE || '0868650' + String(Math.floor(Math.random() * 1000)).padStart(3, '0');
+// SĐT liên hệ KH (nhận SMS) = SMS_PHONE trong Don_SOP/.env. STG chặn validate lặp cùng SĐT + cùng nội dung đơn
+// ("Đơn hàng xử lý không thành công. Vui lòng thử lại.") -> gặp thì đổi mẫu/SL, hoặc TV_PHONE=... để dùng số khác.
+const envFile = (() => { try { return fs.readFileSync(new URL('.env', ROOT), 'utf8'); } catch { return ''; } })();
+const PHONE = process.env.TV_PHONE || process.env.SMS_PHONE || (envFile.match(/^SMS_PHONE=(.+)$/m) || [])[1]?.trim();
 const opts = (items) => ({
   service: S, phone: PHONE, package: items[0].pkg, device: dev(items[0].pkg), qty: items[0].qty,
   extraItems: items.slice(1).map((x) => ({ package: x.pkg, device: dev(x.pkg), qty: x.qty })),

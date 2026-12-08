@@ -533,7 +533,8 @@
    "prepaid": "Gói 6T (6T+0)",
    "device": "FPT Play Box S550"
   },
-  "totalVAT": 1860000
+  "totalVAT": 1860000,
+  "extKey": "FPTPlay"
  },
  "_customer": {
   "note": "Thông tin khách có ảnh giấy tờ (từ đơn Portal HCMUQ0026V4C) — dùng chung cho mọi nhóm",
