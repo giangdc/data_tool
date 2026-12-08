@@ -2324,5 +2324,34 @@
   "labels": {
    "package": "License"
   }
+ },
+ "SIM data": {
+  "source": "Dựng thẳng từ API Sale Platform (2026-12-08): sim/get-data-package + sim/get-number + sim/get-kit-package",
+  "phone": "0868650892",
+  "gen": {
+   "id": 16,
+   "name": "SIM data",
+   "validate": "order-info/validate-sim-data-service-info",
+   "pkgs": [
+    {
+     "path": "sim/get-data-package"
+    },
+    {
+     "path": "sim/get-number",
+     "name": "Số thường",
+     "prepaid": "Gói 1T (1T+0)"
+    }
+   ],
+   "devs": [
+    {
+     "path": "sim/get-kit-package"
+    }
+   ]
+  },
+  "default": {
+   "package": "Gói data F69",
+   "prepaid": "Gói 1T (1T+0)",
+   "device": "Bo SIM KIT"
+  }
  }
 }

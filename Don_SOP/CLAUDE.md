@@ -34,6 +34,8 @@ Kết quả lưu `output/orders.{jsonl,csv}` như tool gốc.
 | `net-nhanh/oncall.sh` + `oncall.mjs` | Tổng đài Oncall: `list / check / create [gói|1|2] [chu kỳ|1T|6T|14T|21T]` — xem §8 |
 | `net-nhanh/smarthome.sh` + `smarthome.mjs` | FPT Smart Home: `list / scan / check / create [mẫu[xSL]] ...` (chép từ tv.mjs) — xem §9 |
 | `net-nhanh/vioedu.sh` + `vioedu.mjs` | VioEdu Stand Alone (kèm Internet Sky): `list / pricing / check / create [gói] [chu kỳ]`, PTTT mặc định Napas — xem §11 |
+| `net-nhanh/vip247.sh` + `vip247.mjs` | VIP 247 (kèm FPT Camera): `list / pricing / check / create` — xem §12 |
+| `net-nhanh/sim.sh` + `sim.mjs` | SIM data: chưa tạo được (STG thiếu chính sách thiết bị SIM) — xem §13 |
 | `net-nhanh/tv.sh` + `tv.mjs` | Tivi (Sản phẩm khác): `list / scan / check / create`, 1 hoặc nhiều tivi/đơn — xem §5 |
 
 ## 2. Bẫy đã gặp (07/12/2026)
@@ -191,3 +193,19 @@ PAY=12 ./vioedu.sh create       # đổi PTTT: 12 Thanh toán khi triển khai �
 - `createServiceQuote` thêm `opts.policyIds` (chọn chính sách theo PolicyId thay chính sách mặc định); `vioedu.sh` nhận `POLICY=<id,..>`.
 - FPT.vn (gói Sky / Giga) không có VioEdu trong dịch vụ bổ sung.
 - Đơn đã tạo 08/12: **HCMXK0026Z1H** (VioEdu Combo 3 môn 6T + Sky 6T · 2.498.000đ · Napas). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+## 12. "Tạo đơn VIP 247" — ServiceId 15, khảo sát 08/12/2026
+
+```bash
+cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
+./vip247.sh create        # VIP 247S · 6T + FPT Camera IQ3+ 3T + FPT Camera IQ 4S · 490.000đ · PTTT Napas
+./vip247.sh check | list | pricing      # PAY=<mã> để đổi PTTT (VIP 247 nhận 17 PTTT, gồm 8 VNPay-QR, 10 Napas)
+```
+- Chép từ vioedu.mjs. VIP 247 bắt buộc mua kèm Camera (khuôn `with: FPT Camera`). Tại địa chỉ khuôn chỉ có **VIP 247S · Gói 6T** (chính sách "TEST VIP247", 20.000đ); dòng giá: IQ3+ 3T 420.000 + VIP 247S 20.000 + IQ 4S 50.000 (chính sách "FTQ test sản phẩm mua kèm - 03/11").
+- Đơn đã tạo 08/12: **HCMXK0026Z1J** (490.000đ, Napas, ~24s). Không có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
+
+## 13. "Tạo đơn SIM data" — ServiceId 16, khảo sát 08/12/2026: CHƯA tạo được
+
+- Khuôn mới `SIM data` (gen) trong `config/service-templates.json`: `sim/get-data-package` (Gói data F69 / F79 / F89 · 1T/3T/6T/12T), `sim/get-number` (Số thường · 1T), thiết bị `sim/get-kit-package` (The SIM trang / Bo SIM KIT); validate `order-info/validate-sim-data-service-info`.
+- Báo giá chặn: **"Vui lòng chọn thiết bị SIM."** Thiết bị SIM lấy từ `sim/get-device`, API này trả **-302 "Hiện tại không có thông tin chính sách dịch vụ"** ở mọi phường đã thử (HCM: An Đông, An Hội Đông, An Hội Tây; HN: Ba Đình, Bạch Mai, Bồ Đề), kể cả khi gửi kèm gói data → **STG chưa cấu hình chính sách thiết bị SIM** (khớp ghi chú `Tool/SOP`: "stag thiếu chính sách"). `sim/get-list-phone-number` (chọn số) báo "Thông tin không hợp lệ" với mọi thân thử — chưa rõ thân đúng (trong main.dart.js chỉ thấy tên API, không thấy tên trường).
+- FPT.vn không có gói SIM trong danh sách. Khi STG có chính sách: `./sim.sh check` (mặc định Gói data F69 · 1T · Bo SIM KIT); có thể phải thêm `sim/get-device` vào `devs` của khuôn.
