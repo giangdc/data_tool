@@ -753,6 +753,8 @@ export async function createServiceQuote(opts = {}) {
   val.PolicyKey = pr.Key; val.Confirm = 1; val.CustomerInfoDuplicate = null;
   if (opts.name) val.CustomerInfo.FullName = opts.name;
   val.CustomerInfo.PhoneSMS = phone;
+  // opts.contact: người liên hệ khác KH (Play SA: tài khoản FPT Play = SĐT KH, mỗi số chỉ 1 HĐ -> KH số bất kỳ, liên hệ = số nhận SMS)
+  if (opts.contact) { val.CustomerInfo.Contact1 = opts.contact.name || val.CustomerInfo.FullName; val.CustomerInfo.Phone1 = opts.contact.phone; }
   // Như Portal: order/validate-price trả danh sách phương thức thanh toán hợp lệ cho báo giá này -> lấy mặc định của hệ thống.
   let payTypes = [];
   if (opts.probePay) try {

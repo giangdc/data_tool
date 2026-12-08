@@ -6,7 +6,7 @@
 // Mặc định: nobox · V.VIP · Gói 6T (6T+0). "box" = FPT Play Box S550 (Mới + TIN/PNC), 1 box.
 // SĐT liên hệ KH (nhận SMS) = SMS_PHONE trong Don_SOP/.env (hoặc biến môi trường SMS_PHONE).
 // SĐT sử dụng FPT Play = số bất kỳ: 0868650xxx ngẫu nhiên (PLAY_PHONE=... để cố định).
-// Nhóm "FPT Play Stand Alone" (ServiceId 5): thêm SA=1 trước lệnh, gói mặc định "Gói V.VIP 1" · "Gói 1T (1T+0)", box "FPT Play Box 650".
+// Nhóm "FPT Play Stand Alone" (ServiceId 5): thêm SA=1 trước lệnh (SĐT KH = số bất kỳ, SMS_PHONE ở ô người liên hệ), gói mặc định "Gói V.VIP 1" · "Gói 1T (1T+0)", box "FPT Play Box 650".
 import fs from 'node:fs';
 
 const ROOT = new URL('../', import.meta.url);
@@ -24,7 +24,11 @@ function opts() {
   if (!SMS) throw new Error('Thiếu SMS_PHONE (SĐT liên hệ nhận SMS) trong Don_SOP/.env');
   const box = /^box/i.test(mode) ? (mode.split('=')[1] || DEF.box) : null;
   if (!box && !/^nobox$/i.test(mode)) throw new Error(`Tham số 1 phải là nobox | box | box=<tên box> (đang là "${mode}")`);
-  return { service: G, package: pkg, prepaid, ...(box ? { device: box } : { noDevice: true }), phone: SMS, svcPhone: SVC };
+  const name = process.env.CUS_NAME || 'QC Test ' + String(Math.floor(Math.random() * 10000)).padStart(4, '0');
+  // Play SA: tài khoản FPT Play = SĐT KH (PhoneSMS), mỗi số chỉ 1 HĐ Play SA, Portal không có ô SĐT dịch vụ riêng
+  // -> SĐT KH = số bất kỳ, SMS_PHONE vào ô người liên hệ (Contact1/Phone1).
+  const who = SA ? { phone: SVC, contact: { phone: SMS } } : { phone: SMS, svcPhone: SVC };
+  return { service: G, package: pkg, prepaid, ...(box ? { device: box } : { noDevice: true }), ...who, name };
 }
 
 async function list() {
@@ -49,7 +53,7 @@ async function create() {
   const o = opts();
   const r = await createServiceQuote({ ...o, contract: true });
   console.log(`✅ Mã đơn: ${r.orderCode} · ${r.package} · ${vnd(r.totalVAT)}`);
-  console.log(`   SĐT dùng FPT Play: ${SVC} · SĐT liên hệ: SMS_PHONE`);
+  console.log(SA ? `   SĐT KH = tài khoản FPT Play: ${SVC} · người liên hệ: SMS_PHONE` : `   SĐT dùng FPT Play: ${SVC} · SĐT liên hệ: SMS_PHONE`);
   if (r.quotationUrl) console.log(`   Link báo giá: ${r.quotationUrl}`);
   let why = r.contractError;
   if (!r.contractCode) try { // tool gốc chỉ in câu chung -> đọc Result.Reason của contract/validate

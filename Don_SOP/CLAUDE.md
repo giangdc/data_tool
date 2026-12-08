@@ -109,7 +109,11 @@ cd /home/giangdc2/AI_2/Tool/Don_SOP/net-nhanh
 ```
 - Tool: `createServiceQuote` thêm `opts.noDevice` (bỏ box mặc định của khuôn); khuôn "FPT Play" thêm `extKey: "FPTPlay"` để SĐT dùng FPT Play (`ExtendedProperties.FPTPlay.PhoneNumber`) tách khỏi SĐT liên hệ.
 - Box chọn được: Box 4K, FPT TV 4K FX6 (Vat tu IPTV), FPT Play Box S550 / T550 / S500 / T590 / 650 (Mới hoặc Cũ) / S400.
-- **FPT Play Stand Alone** (ServiceId 5, `SA=1 ./play.sh ...`): gói Cine / Premium / V.VIP 1 / V.VIP 2, box FPT Play Box 650. order/validate báo **"Số <SMS_PHONE> đã được gắn với hợp đồng SGABP5088"** → SĐT liên hệ đã có HĐ Play SA nên chưa tạo được (khác nhóm 7).
+- **FPT Play Stand Alone** (ServiceId 5): `SA=1 ./play.sh create [nobox|box]` (mặc định Gói V.VIP 1 · Gói 1T (1T+0); box = FPT Play Box 650). Khác nhóm 7:
+  - Tài khoản FPT Play SA **= SĐT KH** (`CustomerInfo.PhoneSMS`); Portal không có ô SĐT dịch vụ (`ExtendedProperties.FPTPlaySA` chỉ có `ActivationCodeMethod`: 0 Không nạp code / 1 Gửi SMS / 2 Auto Active). **Mỗi SĐT KH chỉ 1 HĐ Play SA** — `SMS_PHONE` đã gắn HĐ SGABP5088 → order/validate "Số … đã được gắn với hợp đồng SGABP5088".
+  - Cách đang dùng: SĐT KH = số bất kỳ `0868650xxx`, `SMS_PHONE` vào ô **người liên hệ** (`Contact1`/`Phone1`, `createServiceQuote` thêm `opts.contact`). SMS nạp code có thể vẫn gửi về SĐT KH (số bất kỳ) — chưa kiểm chứng số nào nhận SMS.
+  - Có chính sách (08/12): Cine 1T 100k / 3T 300k / 6T 600k / 12T 389k · Premium 1T 130k / 3T 390k / 5T 650k / 12T 720k · V.VIP 1 1T 120k / 3T 390k / 6T 780k / 12T 1.560k · V.VIP 2 1T 150k / 3T 480k / 6T 960k / 12T 1.920k. Box 650 +220.000đ.
+  - Đơn đã tạo 08/12: **HCMXK0026Z0W** (V.VIP 1 · 1T, không box, 120.000đ), **HCMXK0026Z0X** (+ Box 650, 340.000đ); có link báo giá.
 - Đơn đã tạo 08/12: **HCMXK0026Z0O** (không box, 180.000đ), **HCMXK0026Z0P** (+ Box S550, 1.860.000đ); có link báo giá. HĐ bị chặn vì tài khoản sale tồn phiếu (như §2).
 
 ## 7. "Tạo đơn FSafe Go" — ServiceId 12, khảo sát 08/12/2026
