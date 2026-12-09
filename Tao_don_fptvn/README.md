@@ -76,7 +76,7 @@ npm run pay     -- 0000N5DLOHXC                                           # tự
 npm run repay   -- 0000N5DLOHXC --pm DOMESTIC --pay                       # đổi PTTT đơn chờ thanh toán + tự thanh toán lại
 npm run create  -- https://staging.fpt.vn/internet/combo-internet-lux800-vvip --pm COD   # gói nguồn Shop (selfservice)
 npm run batch                                                             # tạo đơn tất cả link trong data/listgoi.csv (10 luồng)
-npm run batch   -- listgoi.csv -c 20 --pm-mode first --rows 1,8,9         # 20 luồng, PTTT đầu tiên, chỉ dòng 1,8,9
+npm run batch   -- listgoi.csv -c 20 --pm-mode visa --rows 1,8,9          # 20 luồng, thẻ Visa tự thanh toán, chỉ dòng 1,8,9
 npm run status  -- 0000N1X5O1MO 0000N1XCZ7FK                              # trạng thái
 npm run detail  -- 0000N1X5O1MO                                           # chi tiết (JSON)
 ```

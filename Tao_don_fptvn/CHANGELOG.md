@@ -2,6 +2,13 @@
 
 Quy ước: tính năng mới → tăng số giữa (1.8.0 → 1.9.0), sửa lỗi → tăng số cuối (1.9.0 → 1.9.1). Mỗi lần cập nhật: sửa `version` trong `package.json` + thêm mục mới lên đầu file này.
 
+## 1.11.1 – 2026-11-27
+- **Tự thanh toán thẻ cho đơn Shop** (gói `/shop/...` hoặc gói không có trên ECP/FCP): tạo hàng loạt chọn Visa/ATM, nút 💳 Tự thanh toán và CLI `create --pay` / `pay <mã>` đều dùng được. Thẻ đầu bị từ chối thì tạo link mới thử thẻ sau. Đổi PTTT cho đơn Shop vẫn chưa hỗ trợ.
+
+## 1.11.0 – 2026-11-27
+- **Tạo đơn hàng loạt – đổi phương thức thanh toán**: bỏ lựa chọn "PTTT đầu tiên của gói"; thêm **Thẻ tín dụng (Visa)** và **Thẻ ATM nội địa** (có ở mọi gói). Chọn 2 loại này thì tạo đơn xong **tự thanh toán bằng thẻ test** (lần lượt từng đơn, mở Chrome), kết quả hiện ở cột Trạng thái và cột "Thanh toán thẻ" trong file CSV.
+- CLI: `--pm-mode cod|visa|atm`.
+
 ## 1.10.1 – 2026-11-06
 - **Đổi tên thư mục tool** `Tao_DH` → **`Tao_don_fptvn`** (trên máy + repo `data_tool`). Icon Desktop / menu đã cài lại theo đường dẫn mới; tool Thanh_toan đọc thẻ test từ `../Tao_don_fptvn/.env`.
 

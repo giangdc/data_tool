@@ -11,8 +11,15 @@ export const BATCH_DIR = path.join(OUTPUT_DIR, 'batch');
 export const DEFAULT_CONCURRENCY = 10;
 export const MAX_CONCURRENCY = 50;
 
-/** Chế độ PTTT: cod = Thanh toán tại nhà nếu gói có (đơn xong ngay), không thì PTTT đầu tiên · first = PTTT đầu tiên của gói */
-export const PAYMENT_MODES = { cod: ['COD'], first: [] };
+/**
+ * Chế độ PTTT: cod = Thanh toán tại nhà nếu gói có (đơn xong ngay), không thì PTTT đầu tiên ·
+ * visa = Thẻ tín dụng (INTERNATIONAL) · atm = Thẻ ATM nội địa (DOMESTIC) – cả 2 có ở mọi gói, tạo đơn xong tự thanh toán bằng thẻ test (.env)
+ */
+export const PAYMENT_MODES = {
+  cod: { prefer: ['COD'] },
+  visa: { code: 'INTERNATIONAL', pay: true },
+  atm: { code: 'DOMESTIC', pay: true },
+};
 
 const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 const stamp = () => new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
@@ -38,7 +45,7 @@ export class BatchRunner {
   }
 
   /**
-   * Bắt đầu 1 lượt (không chờ xong). opts: { file, rows?: [no], fullName, phone, randomPhone, address, pmMode: 'cod'|'first', concurrency, user }
+   * Bắt đầu 1 lượt (không chờ xong). opts: { file, rows?: [no], fullName, phone, randomPhone, address, pmMode: 'cod'|'visa'|'atm', concurrency, user }
    * -> job (xem toJSON)
    */
   start(opts = {}) {
@@ -73,7 +80,7 @@ export class BatchRunner {
   }
 
   async #run(job, opts) {
-    const prefer = PAYMENT_MODES[job.pmMode];
+    const mode = PAYMENT_MODES[job.pmMode];
     await pool(job.rows, job.concurrency, async (row) => {
       row.state = 'running';
       const t0 = Date.now();
@@ -82,7 +89,8 @@ export class BatchRunner {
         fullName: opts.fullName || config.defaults.fullName,
         phone: opts.randomPhone ? mobilePhone() : opts.phone || config.defaults.phone,
         address: opts.address,
-        paymentPrefer: prefer,
+        paymentPrefer: mode.prefer,
+        paymentCode: mode.code,
         user: opts.user,
       };
       try {
@@ -95,9 +103,10 @@ export class BatchRunner {
           r = await this.orders.create({ ...base, phone: mobilePhone() });
         }
         const s = r.summary;
+        if (mode.pay) await this.#pay(row, s);
         Object.assign(row, {
           state: 'ok', code: s.code, orderId: s.orderId, contractNo: s.contractNo || '', source: s.source || 'ECP', productName: s.productName,
-          offerLabel: s.offerLabel, paymentName: s.paymentName, total: s.total, statusLabel: s.statusLabel, phone: s.phone, summary: s,
+          offerLabel: s.offerLabel, paymentName: s.paymentName, total: s.total, statusLabel: s.statusLabel, payResult: row.payResult || '', phone: s.phone, summary: s,
         });
       } catch (err) {
         Object.assign(row, { state: 'fail', error: err.message });
@@ -107,16 +116,32 @@ export class BatchRunner {
     });
   }
 
+  /** Tự thanh toán thẻ test; chạy lần lượt (mỗi lần mở 1 Chrome). Lỗi thanh toán không làm hỏng đơn đã tạo. */
+  async #pay(row, s) {
+    row.payResult = 'Chờ thanh toán';
+    const run = (this.payChain || Promise.resolve()).then(async () => {
+      try {
+        const r = await this.orders.pay(s.code);
+        row.payResult = { success: 'Thanh toán thành công', failed: 'Thanh toán thất bại', unknown: 'Chưa rõ kết quả' }[r.result] || r.result;
+        if (r.result !== 'success') row.payResult += `: ${String(r.message || '').slice(0, 120)}`;
+      } catch (err) {
+        row.payResult = `Không thanh toán được: ${err.message}`;
+      }
+    });
+    this.payChain = run;
+    await run;
+  }
+
   /** File kết quả: cột gốc của danh sách + kết quả từng dòng (BOM để Excel đọc đúng tiếng Việt) */
   #write(job) {
     mkdirSync(BATCH_DIR, { recursive: true });
-    const extra = ['Kết quả', 'Mã đơn (order code)', 'Số hợp đồng', 'Order ID', 'Nguồn', 'Gói', 'Lựa chọn', 'PTTT', 'Trạng thái', 'Tổng tiền', 'SĐT', 'Lỗi', 'Thời gian (giây)'];
+    const extra = ['Kết quả', 'Mã đơn (order code)', 'Số hợp đồng', 'Order ID', 'Nguồn', 'Gói', 'Lựa chọn', 'PTTT', 'Trạng thái', 'Thanh toán thẻ', 'Tổng tiền', 'SĐT', 'Lỗi', 'Thời gian (giây)'];
     const lines = [[...job.header, ...extra].map(csvCell).join(',')];
     for (const r of job.rows) {
       const ok = r.state === 'ok';
       lines.push([...job.header.map((_, i) => r.cells[i] ?? ''),
         ok ? 'Thành công' : r.state === 'fail' ? 'Lỗi' : 'Chưa chạy',
-        r.code, r.contractNo, r.orderId, r.source, r.productName, r.offerLabel, r.paymentName, r.statusLabel, r.total, r.phone, r.error, r.seconds,
+        r.code, r.contractNo, r.orderId, r.source, r.productName, r.offerLabel, r.paymentName, r.statusLabel, r.payResult, r.total, r.phone, r.error, r.seconds,
       ].map(csvCell).join(','));
     }
     writeFileSync(job.outFile, '﻿' + lines.join('\n') + '\n');

@@ -254,3 +254,9 @@ export async function shopStatus(session, { orderId, paymentCode }) {
   if (paymentCode === 'COD') return { status: 'completed', label: 'Đã tạo đơn · Thanh toán tại nhà', done: true, tracking: steps };
   return { status: 'recompleting', label: 'Chờ thanh toán', waitingPayment: true, tracking: steps };
 }
+
+/** Link cổng thanh toán mới cho đơn Shop đã chọn PTTT online (link cũ đã dùng / hết hạn) -> url | null */
+export async function shopNewPaymentLink(session, orderId) {
+  const tx = await session.post('selfservice/checkout/create-payment-transaction', { OrderId: orderId });
+  return tx?.DisplayType === 'WebApp' ? tx.WebAppInfo?.RedirectUrl || null : null;
+}

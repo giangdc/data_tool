@@ -10,7 +10,7 @@ import {
   toLocation, addressText, noPolicyMessage, NO_POLICY, changePayment, onlineMethods, toPayment,
 } from './checkout.js';
 import { payByCard, cardsFor, CARD_METHODS } from './payment.js';
-import { ShopSession, shopRegisterPath, shopLocation, getShopPackage, getShopDetail, parseShopOffers, placeShopOrder, shopStatus, SHOP_DEFAULT_METHODS } from './shop.js';
+import { ShopSession, shopRegisterPath, shopLocation, getShopPackage, getShopDetail, parseShopOffers, placeShopOrder, shopStatus, shopNewPaymentLink, SHOP_DEFAULT_METHODS } from './shop.js';
 import { randomUUID } from 'node:crypto';
 
 export const ORDER_CSV_COLUMNS = ['createdAt', 'env', 'code', 'orderId', 'productCode', 'productName', 'offerLabel', 'extras', 'fullName', 'phone', 'houseType', 'address', 'paymentName', 'total', 'statusLabel', 'sourceUrl'];
@@ -304,9 +304,15 @@ export class OrderService {
   }
 
   /** Đơn tool đã tạo, còn chờ thanh toán (chưa tự thanh toán thành công) -> { rec, capi } */
-  async #waiting(code, action) {
+  async #waiting(code, action, { allowShop = false } = {}) {
     const rec = this.#tokens().get(code);
     if (!rec) throw Object.assign(new Error(`Không có đơn ${code} trong lịch sử của tool`), { status: 404 });
+    if (rec.shop && allowShop) {
+      const st = await this.#shopView(rec);
+      if (!st.waitingPayment) throw Object.assign(new Error(`Đơn ${code} không còn chờ thanh toán (${st.label}) – không ${action} được`), { status: 409 });
+      if (this.#payments().get(code)?.result === 'success') throw Object.assign(new Error(`Đơn ${code} đã tự thanh toán thành công trước đó`), { status: 409 });
+      return { rec, capi: null };
+    }
     if (rec.shop) throw Object.assign(new Error(`Đơn ${code} tạo qua Shop – chưa hỗ trợ ${action} (thanh toán trên link/QR của đơn)`), { status: 400 });
     const capi = this.api.withToken(rec.token);
     const st = orderStatus(await getCheckout(capi));
@@ -348,7 +354,7 @@ export class OrderService {
    */
   async pay(code, { onStep = () => {} } = {}) {
     code = String(code || '').trim().toUpperCase();
-    let { rec, capi } = await this.#waiting(code, 'tự thanh toán');
+    let { rec, capi } = await this.#waiting(code, 'tự thanh toán', { allowShop: true });
     const pm = rec.summary.paymentCode;
     if (!CARD_METHODS.includes(pm)) throw Object.assign(new Error(`Tự thanh toán chỉ hỗ trợ Thẻ tín dụng / Thẻ ATM (đơn ${code}: ${rec.summary.paymentName || pm})`), { status: 400 });
     const cards = cardsFor(pm);
@@ -365,7 +371,11 @@ export class OrderService {
       const note = (text) => { steps.push({ at: '', text: tag + text }); onStep(tag + text); };
       if (i > 0 || !fresh) {
         note('Tạo link thanh toán mới');
-        ({ rec } = await this.#changePayment(rec, capi, pm));
+        if (rec.shop) {
+          const link = await shopNewPaymentLink(ShopSession.from(config.webUrl, config.proxy, rec.shop), rec.summary.orderId);
+          if (!link) { note('Không tạo được link thanh toán mới cho đơn Shop'); break; }
+          rec = { ...rec, complete: { ...rec.complete, redirect_url: link } };
+        } else ({ rec } = await this.#changePayment(rec, capi, pm));
       }
       fresh = false;
       r = await payByCard({ url: rec.complete?.redirect_url, pm, card: c, onStep: (t) => onStep(tag + t) });
@@ -373,10 +383,10 @@ export class OrderService {
       if (r.result !== 'failed') break;
       if (i < cards.length - 1) {
         note(`Thẻ ${i + 1} lỗi: ${r.message.slice(0, 120)}`);
-        if (!orderStatus(await getCheckout(capi)).waitingPayment) break; // đơn hết hiệu lực -> dừng
+        if (!(rec.shop ? await this.#shopView(rec) : orderStatus(await getCheckout(capi))).waitingPayment) break; // đơn hết hiệu lực -> dừng
       }
     }
-    const after = orderStatus(await getCheckout(capi));
+    const after = rec.shop ? await this.#shopView(rec) : orderStatus(await getCheckout(capi));
     const summary = { at: new Date().toLocaleString('vi-VN'), code, paymentCode: pm, card: `${card.no}/${cards.length}`, result: r.result, message: r.message, statusAfter: after.status };
     saveRecord('payments', { summary, steps, finalUrl: r.finalUrl }, PAYMENT_CSV_COLUMNS);
     return { code, paymentCode: pm, card: summary.card, result: r.result, message: r.message, steps, order: this.#withGateway(after, summary) };
@@ -389,7 +399,7 @@ export class OrderService {
     if (rec.shop) {
       const view = await this.#shopView(rec).catch((err) => ({ ...rec.order, label: `${rec.summary.statusLabel} (không đọc lại được: ${err.message})` }));
       const payUrl = view.waitingPayment ? rec.complete?.redirect_url || '' : '';
-      return { ...view, items: rec.order?.items || [], promotions: [], summary: rec.summary, payUrl, autoPay: null, canAutoPay: false, changeMethods: [], qr: view.waitingPayment ? this.pending.get(view.code)?.qr ?? null : null };
+      return { ...view, items: rec.order?.items || [], promotions: [], summary: rec.summary, payUrl, autoPay: this.#payments().get(rec.summary.code) || null, canAutoPay: Boolean(view.waitingPayment && CARD_METHODS.includes(rec.summary.paymentCode)), changeMethods: [], qr: view.waitingPayment ? this.pending.get(view.code)?.qr ?? null : null };
     }
     const pay = this.#payments().get(rec.summary.code);
     const view = { ...toOrderView(await getCheckout(this.api.withToken(rec.token))) };
@@ -413,7 +423,7 @@ export class OrderService {
         if (rec.shop) {
           try {
             const v = await this.#shopView(rec);
-            return { code, ...v, total: rec.summary.total, hasPayUrl: Boolean(rec.complete?.redirect_url), canAutoPay: false };
+            return { code, ...v, total: rec.summary.total, hasPayUrl: Boolean(rec.complete?.redirect_url), canAutoPay: Boolean(v.waitingPayment && CARD_METHODS.includes(rec.summary.paymentCode)) };
           } catch (err) {
             return { code, error: err.message };
           }

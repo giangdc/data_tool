@@ -48,7 +48,7 @@ Tùy chọn (create / methods):
 
 Tùy chọn (batch):
   -c, --concurrency <n>  Số đơn chạy song song (mặc định ${DEFAULT_CONCURRENCY}, tối đa ${MAX_CONCURRENCY})
-      --pm-mode <cod|first>  cod (mặc định) = Thanh toán tại nhà nếu gói có, không thì PTTT đầu tiên · first = PTTT đầu tiên
+      --pm-mode <cod|visa|atm>  cod (mặc định) = Thanh toán tại nhà nếu gói có · visa = Thẻ tín dụng · atm = Thẻ ATM (visa/atm tự thanh toán bằng thẻ test)
       --rows <1,3,5>     Chỉ chạy các dòng (số thứ tự dòng dữ liệu)
       --random-phone     Mỗi đơn 1 SĐT ngẫu nhiên (mặc định dùng --phone / SĐT mặc định; trùng tài khoản FPT Play thì tự thử SĐT ngẫu nhiên)
       + --name --phone --province --ward --street --no --apartment ... như create
@@ -187,7 +187,7 @@ async function cmdBatch([file = DEFAULT_LIST]) {
     file, concurrency: args.concurrency, pmMode: args['pm-mode'], rows: (args.rows || '').split(',').map((x) => x.trim()).filter(Boolean),
     fullName: args.name, phone: args.phone, randomPhone: args['random-phone'], address: address(),
   });
-  log.info(`Tạo ${job.rows.length} đơn từ data/${job.file} · ${job.concurrency} luồng song song · PTTT ${job.pmMode === 'cod' ? 'ưu tiên Thanh toán tại nhà' : 'đầu tiên của gói'}`);
+  log.info(`Tạo ${job.rows.length} đơn từ data/${job.file} · ${job.concurrency} luồng song song · PTTT ${{ cod: 'ưu tiên Thanh toán tại nhà', visa: 'Thẻ tín dụng + tự thanh toán', atm: 'Thẻ ATM + tự thanh toán' }[job.pmMode]}`);
   const seen = new Set();
   const report = () => job.rows.filter((r) => (r.state === 'ok' || r.state === 'fail') && !seen.has(r.no)).forEach((r) => {
     seen.add(r.no);

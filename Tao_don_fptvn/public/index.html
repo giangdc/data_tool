@@ -278,7 +278,8 @@
       <div><label for="bPm">Phương thức thanh toán</label>
         <select id="bPm">
           <option value="cod">Thanh toán tại nhà nếu gói có (đơn xong ngay), không thì PTTT đầu tiên</option>
-          <option value="first">PTTT đầu tiên của gói</option>
+          <option value="visa">Thẻ tín dụng (Visa) – tự thanh toán bằng thẻ test</option>
+          <option value="atm">Thẻ ATM nội địa – tự thanh toán bằng thẻ test</option>
         </select></div>
       <div><label for="bConc">Số đơn chạy song song</label><input id="bConc" type="number" min="1" max="50"></div>
       <div><label for="bName">Họ tên</label><input id="bName" autocomplete="off"></div>
@@ -940,7 +941,7 @@ function renderBatchRows(rows) {
       <td>${esc(r.contractNo || (r.state === 'ok' ? '–' : ''))}</td>
       <td>${esc(r.paymentName || '')}</td>
       <td class="num">${r.state === 'ok' ? esc(vnd(r.total)) : ''}</td>
-      <td class="${r.state === 'fail' ? 'err' : ''}">${esc(r.state === 'fail' ? r.error : r.statusLabel || '')}${r.seconds ? `<div class="sub">${r.seconds}s</div>` : ''}</td>
+      <td class="${r.state === 'fail' ? 'err' : ''}">${esc(r.state === 'fail' ? r.error : r.statusLabel || '')}${r.payResult ? `<div class="sub">${esc(r.payResult)}</div>` : ''}${r.seconds ? `<div class="sub">${r.seconds}s</div>` : ''}</td>
     </tr>`;
   }).join('');
 }
