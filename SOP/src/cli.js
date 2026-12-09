@@ -75,7 +75,7 @@ function fieldsFor(id) {
     let k = f.slice(0, eq).trim();
     const m = k.match(/^([a-z0-9-]+):(.+)$/);
     if (m) { if (m[1] !== id) continue; k = m[2].trim(); }
-    out[k] = f.slice(eq + 1).trim();
+    out[k] = k === '__add' ? Number(f.slice(eq + 1)) : f.slice(eq + 1).trim();
   }
   return out;
 }

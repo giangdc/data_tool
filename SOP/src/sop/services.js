@@ -8,6 +8,7 @@ import { sleep, nodes, formFields, plainButtons, waitNode } from './flutter.js';
 /** group: nhóm trên thanh menu; unnamed: giá trị chọn cho ô không có tên (vd Hình thức nạp code); sections: mục phải bấm + mới hiện ô;
  *  note/detail: đang vướng gì trên stag (khảo sát 30/10/2026) – vẫn cho chọn, stag cấu hình xong là chạy. */
 export const SERVICES = [
+  { id: 'internet', name: 'Internet', group: 'Internet' },
   { id: 'fpt-play', name: 'FPT Play', group: 'Truyền hình' },
   { id: 'fpt-play-sa', name: 'FPT Play Stand Alone', group: 'Truyền hình', unnamed: 'Gửi SMS' },
   { id: 'fpt-play-sme', name: 'FPT Play SME', group: 'Truyền hình', note: 'không mở form', detail: 'Bấm ô dịch vụ trên stag không có phản hồi (không form, không cảnh báo) – chưa tạo được đơn.' },
@@ -288,7 +289,7 @@ async function openForm(app, service, codes, shot) {
  * input: { fields: { tên ô: giá trị muốn chọn } }. Trả về { name, chosen }.
  */
 export async function addService(app, service, input, codes, shot, onLog) {
-  const { __open: open = [], ...prefs } = input.fields || {};
+  const { __open: open = [], __add: addRows = 0, ...prefs } = input.fields || {};
   const state = { real: new Map() };
   onLog(`Mở dịch vụ ${service.name}`);
   await openForm(app, service, codes, shot);
@@ -296,6 +297,15 @@ export async function addService(app, service, input, codes, shot, onLog) {
   if (open.length) {
     onLog(`Mở thêm mục số: ${open.join(', ')}`);
     await openSections(app, open.map(Number));
+  }
+  // Thêm dòng thiết bị (nút + cạnh tiêu đề mục "Thiết bị"): mỗi lần bấm thêm 1 mục thiết bị mới ở dưới
+  for (let i = 0; i < Number(addRows); i++) {
+    await scrollForm(app, -5000);
+    const plus = (await plainButtons(app)).find((b) => b.x > 950 && b.y > 150 && b.y < 260);
+    await app.mouse.click(plus ? plus.x : 1004, plus ? plus.y : 177);
+    await sleep(1500);
+    await shot(app, `them-dong-${i + 1}`);
+    onLog(`Thêm dòng thiết bị ${i + 2}`);
   }
   // Form chưa có ô nào = các mục đều thu gọn -> mở mục đầu tiên
   if (!(await formFields(app)).length) {

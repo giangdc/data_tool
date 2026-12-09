@@ -543,7 +543,7 @@ async function choosePayment(app, payment, onLog) {
 }
 
 export async function saveCustomer(app, onLog, phoneOverride = '') {
-  onLog(phoneOverride ? `Lưu thông tin khách hàng (SĐT dùng FPT Play: ${phoneOverride})` : 'Lưu thông tin khách hàng (Họ tên + SĐT)');
+  onLog(phoneOverride ? `Lưu thông tin khách hàng (SĐT dùng dịch vụ: ${phoneOverride})` : 'Lưu thông tin khách hàng (Họ tên + SĐT)');
   await app.mouse.move(720, 400);
   await app.mouse.wheel(0, -3000);
   await sleep(500);
@@ -553,7 +553,9 @@ export async function saveCustomer(app, onLog, phoneOverride = '') {
   await sleep(500);
   // Đơn FPT Play: đổi SĐT (Nhận SMS) sang SĐT dùng FPT Play — portal kiểm tra số này. Ô: "Số điện thoại … (Nhận SMS)"
   if (phoneOverride) {
-    const f = (await formFields(app)).find((x) => /số điện thoại/i.test(x.name) && /sms|liên hệ|giao dịch/i.test(x.name));
+    const phones = (await formFields(app)).filter((x) => /số điện thoại/i.test(x.name));
+    onLog(`Các ô SĐT trong form KH: ${phones.map((x) => `"${x.name}"`).join(', ') || '(không có)'}`);
+    const f = phones.find((x) => /sms/i.test(x.name)) || phones.find((x) => /liên hệ|giao dịch/i.test(x.name));
     if (f && !(await typeInto(app, f.x, f.y, phoneOverride))) onLog('⚠ Không nhập được SĐT FPT Play vào ô Số điện thoại – giữ SĐT khách hàng');
     else if (!f) onLog('⚠ Không thấy ô Số điện thoại trong form KH – giữ SĐT khách hàng');
   }
@@ -561,6 +563,36 @@ export async function saveCustomer(app, onLog, phoneOverride = '') {
   await tapLabel(app, /^Xác nhận & Lưu$/, [720, 766], 0);
   await saved;
   await sleep(800);
+}
+
+/**
+ * Đơn FSafe Go: màn Tạo báo giá có block "Thông tin bổ sung" (trên Thông tin thanh toán) – ô SĐT sử dụng FSafe Go.
+ * SĐT giao dịch/liên hệ (Nhận SMS) của KH GIỮ NGUYÊN; chỉ đổi ô này.
+ */
+async function fillFsafePhone(app, phone, shot, onLog) {
+  onLog(`Điền SĐT sử dụng FSafe Go: ${phone}`);
+  // Cuộn xuống tới dòng "SĐT sử dụng FSafe Go" (block Thông tin bổ sung, nằm trên Thông tin thanh toán)
+  const row = () => nodes(app).then((l) => l.find((n) => /^SĐT sử dụng FSafe Go/i.test(n.label || '')));
+  let line = await row();
+  for (let i = 0; i < 6 && !(line && line.y > 60 && line.y < 650); i++) {
+    await app.mouse.move(720, 400);
+    await app.mouse.wheel(0, 350);
+    await sleep(700);
+    line = await row();
+  }
+  if (!line) throw new Error('Không thấy dòng "SĐT sử dụng FSafe Go" trong block Thông tin bổ sung');
+  await sleep(1200); // chờ cuộn xong
+  line = (await row()) || line;
+  await app.mouse.click(1370, line.y); // bấm vào số đang hiện -> thành ô nhập
+  await sleep(1200);
+  const f = (await formFields(app)).find((x) => /^0\d{9}$/.test(x.value) && Math.abs(x.y - line.y) < 40);
+  if (!f) throw new Error('Không mở được ô nhập SĐT sử dụng FSafe Go');
+  if (!(await typeInto(app, f.x, f.y, phone))) throw new Error('Không nhập được SĐT sử dụng FSafe Go');
+  await app.keyboard.press('Tab').catch(() => {});
+  await sleep(600);
+  const now = (await formFields(app)).find((x) => Math.abs(x.y - line.y) < 40);
+  await shot(app, 'sdt-fsafe');
+  if (now && now.value !== phone) throw new Error(`Ô SĐT sử dụng FSafe Go đang là ${now.value}, không phải ${phone}`);
 }
 
 async function createQuote(app, codes, shot, onLog) {
@@ -700,7 +732,10 @@ function orderOptions(input) {
     org: input.org && typeof input.org === 'object' ? input.org : {},
     // SĐT sử dụng FPT Play: đơn có FPT Play thì điền SĐT này vào ô "Số điện thoại (Nhận SMS)" của Thông tin KH
     fptPlayPhone: String(input.fptPlayPhone ?? d.fptPlayPhone ?? '').trim(),
+    // SĐT sử dụng FSafe Go (block "Thông tin bổ sung"): không gửi SMS nên nhập tuỳ ý; trống = để portal tự điền
+    servicePhone: String(input.servicePhone ?? '').trim(),
   };
+  if (opts.servicePhone && !/^0\d{9}$/.test(opts.servicePhone)) throw Object.assign(new Error('SĐT sử dụng FSafe Go cần 10 số, bắt đầu bằng 0'), { status: 400 });
   if (opts.fptPlayPhone && !/^0\d{9}$/.test(opts.fptPlayPhone)) throw Object.assign(new Error('SĐT sử dụng FPT Play cần 10 số, bắt đầu bằng 0'), { status: 400 });
   const ctype = findCustomerType(opts.customerType);
   if (!ctype) {
@@ -881,6 +916,10 @@ export async function createOrder(input, onLog = () => {}, onPackages = () => {}
       const fppPhone = services.some((x) => /^fpt-play/.test(x.id)) && opts.fptPlayPhone && opts.fptPlayPhone !== opts.phone ? opts.fptPlayPhone : '';
       if (fppPhone) record.fptPlayPhone = fppPhone;
       await saveCustomer(app, onLog, fppPhone);
+    }
+    if (services.some((x) => x.id === 'fsafe-go') && opts.servicePhone) {
+      record.fsafePhone = opts.servicePhone;
+      await fillFsafePhone(app, opts.servicePhone, shot, onLog);
     }
     await shot(app, 'truoc-tao-bao-gia');
     await createQuote(app, codes, shot, onLog);
